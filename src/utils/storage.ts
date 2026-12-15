@@ -10,6 +10,7 @@ const KEYS = {
   PLAYER_NAMES: '@kinky_picker_player_names',
   FAVORITE_QUESTIONS: '@kinky_picker_favorite_questions',
   HIDDEN_QUESTIONS: '@kinky_picker_hidden_questions',
+  USED_QUESTIONS: '@kinky_picker_used_questions',
   TUTORIAL_SEEN: '@kinky_picker_tutorial_seen',
   USER_PROGRESS: '@kinky_picker_user_progress',
   DAILY_CHALLENGES: '@kinky_picker_daily_challenges',
@@ -27,6 +28,7 @@ export const defaultSettings: Settings = {
   selectedTheme: 'default',
   autoEscalate: false,
   escalateEveryRounds: 4,
+  language: 'es',
 };
 
 export const defaultStats: GameStats = {
@@ -214,6 +216,34 @@ export const StorageService = {
       await AsyncStorage.setItem(KEYS.HIDDEN_QUESTIONS, JSON.stringify(ids));
     } catch (error) {
       console.error('Error saving hidden questions:', error);
+    }
+  },
+
+  // Used / Seen Question IDs (chronological LRU order for anti-repetition)
+  async getUsedQuestionIds(): Promise<string[]> {
+    try {
+      const data = await AsyncStorage.getItem(KEYS.USED_QUESTIONS);
+      const parsed = data ? JSON.parse(data) : [];
+      return Array.isArray(parsed) ? parsed.filter(id => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async saveUsedQuestionIds(ids: string[]): Promise<void> {
+    try {
+      const trimmed = ids.slice(-600);
+      await AsyncStorage.setItem(KEYS.USED_QUESTIONS, JSON.stringify(trimmed));
+    } catch (error) {
+      console.error('Error saving used questions:', error);
+    }
+  },
+
+  async clearUsedQuestionIds(): Promise<void> {
+    try {
+      await AsyncStorage.removeItem(KEYS.USED_QUESTIONS);
+    } catch (error) {
+      console.error('Error clearing used questions:', error);
     }
   },
 

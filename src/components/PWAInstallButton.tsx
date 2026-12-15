@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal, Platform } from 'react-native';
 import { usePWAInstall, useOnlineStatus } from '../hooks/usePWAInstall';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
+import { OpticMeshCard } from './ui/OpticSurface';
+import { ModernIcon } from './ui/ModernIcon';
 
 interface InstallButtonProps {
   compact?: boolean;
@@ -10,6 +13,7 @@ interface InstallButtonProps {
 export function PWAInstallButton({ compact = false }: InstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const { theme } = useTheme();
+  const { tr } = useLanguage();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   if (Platform.OS !== 'web' || isInstalled) {
@@ -19,17 +23,18 @@ export function PWAInstallButton({ compact = false }: InstallButtonProps) {
   if (isInstallable) {
     return (
       <TouchableOpacity
-        style={[
-          styles.installBtn,
-          compact && styles.installBtnCompact,
-          { borderColor: theme.colors.primary, backgroundColor: 'rgba(255,255,255,0.08)' },
-        ]}
+        style={[styles.installBtn, compact && styles.installBtnCompact]}
         onPress={install}
         activeOpacity={0.85}
         accessibilityRole="button"
-        accessibilityLabel="Instalar aplicación"
+        accessibilityLabel={tr('Instalar aplicación', 'Install app')}
       >
-        <Text style={styles.installBtnText}>📲 {compact ? 'Instalar' : 'Instalar App (Modo Offline)'}</Text>
+        <ModernIcon name="download" size={16} color="#E4E4E7" strokeWidth={2} />
+        <Text style={styles.installBtnText}>
+          {compact
+            ? tr('Instalar', 'Install')
+            : tr('Instalar App (Modo Offline)', 'Install App (Offline Mode)')}
+        </Text>
       </TouchableOpacity>
     );
   }
@@ -38,17 +43,14 @@ export function PWAInstallButton({ compact = false }: InstallButtonProps) {
     return (
       <>
         <TouchableOpacity
-          style={[
-            styles.installBtn,
-            compact && styles.installBtnCompact,
-            { borderColor: theme.colors.primary, backgroundColor: 'rgba(255,255,255,0.08)' },
-          ]}
+          style={[styles.installBtn, compact && styles.installBtnCompact]}
           onPress={() => setShowIOSGuide(true)}
           activeOpacity={0.85}
           accessibilityRole="button"
-          accessibilityLabel="Instalar en iPhone o iPad"
+          accessibilityLabel={tr('Instalar en iPhone o iPad', 'Install on iPhone or iPad')}
         >
-          <Text style={styles.installBtnText}>📲 Instalar en iOS</Text>
+          <ModernIcon name="download" size={16} color="#E4E4E7" strokeWidth={2} />
+          <Text style={styles.installBtnText}>{tr('Instalar en iOS', 'Install on iOS')}</Text>
         </TouchableOpacity>
 
         <Modal
@@ -58,20 +60,44 @@ export function PWAInstallButton({ compact = false }: InstallButtonProps) {
           onRequestClose={() => setShowIOSGuide(false)}
         >
           <View style={styles.modalOverlay}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>📲 Instalar en iPhone / iPad</Text>
+            <OpticMeshCard
+              tone="sapphire"
+              luminous
+              style={styles.modalCardWrap}
+              contentStyle={styles.modalCardInner}
+            >
+              <View style={styles.modalHeaderRow}>
+                <Text style={styles.modalTitle}>
+                  {tr('Instalar en iPhone / iPad', 'Install on iPhone / iPad')}
+                </Text>
+                <TouchableOpacity
+                  style={styles.modalCloseBtn}
+                  onPress={() => setShowIOSGuide(false)}
+                >
+                  <ModernIcon name="x" size={19} color="#A1A1AA" strokeWidth={2} />
+                </TouchableOpacity>
+              </View>
               <Text style={styles.modalBody}>
-                1. Toca el botón de <Text style={styles.bold}>Compartir</Text> en la barra de Safari.{'\n'}
-                2. Desliza hacia abajo y elige <Text style={styles.bold}>Agregar a pantalla de inicio</Text>.{'\n'}
-                3. ¡Listo! Podrás jugar a pantalla completa incluso sin señal.
+                {tr('1. Toca el botón de ', '1. Tap the ')}
+                <Text style={styles.bold}>{tr('Compartir', 'Share')}</Text>
+                {tr(' en la barra de Safari.\n', ' button in Safari.\n')}
+                {tr('2. Desliza hacia abajo y elige ', '2. Scroll down and pick ')}
+                <Text style={styles.bold}>
+                  {tr('Agregar a pantalla de inicio', 'Add to Home Screen')}
+                </Text>
+                {'.\n'}
+                {tr(
+                  '3. ¡Listo! Podrás jugar a pantalla completa incluso sin señal.',
+                  '3. Done! Play full-screen even offline.'
+                )}
               </Text>
               <TouchableOpacity
                 style={[styles.closeBtn, { backgroundColor: theme.colors.primary }]}
                 onPress={() => setShowIOSGuide(false)}
               >
-                <Text style={styles.closeBtnText}>Entendido</Text>
+                <Text style={styles.closeBtnText}>{tr('Entendido', 'Got it')}</Text>
               </TouchableOpacity>
-            </View>
+            </OpticMeshCard>
           </View>
         </Modal>
       </>
@@ -83,12 +109,18 @@ export function PWAInstallButton({ compact = false }: InstallButtonProps) {
 
 export function OfflineIndicator() {
   const isOnline = useOnlineStatus();
+  const { tr } = useLanguage();
   if (Platform.OS !== 'web' || isOnline) return null;
 
   return (
     <View style={styles.offlineBanner} pointerEvents="none">
       <View style={styles.offlineDot} />
-      <Text style={styles.offlineText}>Modo sin conexión — Jugando desde caché local</Text>
+      <Text style={styles.offlineText}>
+        {tr(
+          'Modo sin conexión — Jugando desde caché local',
+          'Offline mode — Playing from local cache'
+        )}
+      </Text>
     </View>
   );
 }
@@ -96,58 +128,69 @@ export function OfflineIndicator() {
 const styles = StyleSheet.create({
   installBtn: {
     width: '100%',
-    paddingVertical: 12,
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 13,
     paddingHorizontal: 16,
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 44,
-    marginTop: 4,
+    minHeight: 46,
   },
   installBtnCompact: {
     width: 'auto',
     paddingVertical: 8,
     paddingHorizontal: 14,
-    marginTop: 0,
   },
   installBtnText: {
-    color: '#fff',
-    fontSize: 13,
+    color: '#FFFFFF',
+    fontSize: 13.5,
     fontWeight: '700',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.82)',
+    backgroundColor: 'rgba(0,0,0,0.88)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
   },
-  modalCard: {
+  modalCardWrap: {
     width: '100%',
     maxWidth: 400,
-    backgroundColor: '#141118',
-    borderRadius: 20,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  modalCardInner: {
+    padding: 22,
+  },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
   },
   modalTitle: {
-    color: '#fff',
-    fontSize: 19,
+    color: '#FFFFFF',
+    fontSize: 18,
     fontWeight: '800',
-    marginBottom: 12,
-    textAlign: 'center',
+  },
+  modalCloseBtn: {
+    width: 40,
+    height: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'transparent',
   },
   modalBody: {
-    color: 'rgba(255,255,255,0.82)',
+    color: '#A1A1AA',
     fontSize: 14,
     lineHeight: 22,
     marginBottom: 20,
   },
   bold: {
     fontWeight: '800',
-    color: '#fff',
+    color: '#FFFFFF',
   },
   closeBtn: {
     paddingVertical: 12,
@@ -155,7 +198,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   closeBtnText: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
   },
@@ -169,8 +212,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: 'rgba(217, 119, 6, 0.94)',
-    paddingVertical: 8,
+    backgroundColor: '#0B0B0E',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.5)',
+    paddingVertical: 9,
     paddingHorizontal: 14,
     borderRadius: 12,
   },
@@ -178,10 +223,10 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#fff',
+    backgroundColor: '#F59E0B',
   },
   offlineText: {
-    color: '#fff',
+    color: '#FDE68A',
     fontSize: 12,
     fontWeight: '700',
   },

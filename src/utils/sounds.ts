@@ -40,13 +40,27 @@ class SoundManager {
 
   setSoundEnabled(enabled: boolean) {
     this.soundEnabled = enabled;
+    if (!this.soundEnabled && !this.musicEnabled) {
+      this.stopBackgroundMusic();
+      if (this.sharedAudioCtx && this.sharedAudioCtx.state === 'running') {
+        this.sharedAudioCtx.suspend().catch(() => {});
+      }
+    } else if (enabled && this.sharedAudioCtx && this.sharedAudioCtx.state === 'suspended') {
+      this.sharedAudioCtx.resume().catch(() => {});
+    }
   }
 
   setMusicEnabled(enabled: boolean) {
     this.musicEnabled = enabled;
     if (!enabled) {
       this.stopBackgroundMusic();
+      if (!this.soundEnabled && this.sharedAudioCtx && this.sharedAudioCtx.state === 'running') {
+        this.sharedAudioCtx.suspend().catch(() => {});
+      }
     } else {
+      if (this.sharedAudioCtx && this.sharedAudioCtx.state === 'suspended') {
+        this.sharedAudioCtx.resume().catch(() => {});
+      }
       this.playBackgroundMusic();
     }
   }

@@ -2,6 +2,8 @@ export type GameMode = 'hetero' | 'gay' | 'lesbian' | 'couple' | 'roulette';
 
 export type IntensityLevel = 'love' | 'mild' | 'spicy' | 'extreme';
 
+export type Language = 'es' | 'en';
+
 export type Screen =
   | 'tutorial'
   | 'mode'
@@ -117,6 +119,7 @@ export interface Settings {
   escalateEveryRounds?: number;
   lastMode?: GameMode;
   lastLevel?: IntensityLevel;
+  language?: Language;
 }
 
 // Achievements System

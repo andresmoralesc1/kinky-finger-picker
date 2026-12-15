@@ -1,10 +1,37 @@
-import { Question, IntensityLevel, QuestionCategory, Player, GroupInteractionContext } from '../types';
+import { Question, IntensityLevel, QuestionCategory, Player, GroupInteractionContext, Language } from '../types';
+import { questionsEn } from './questionsEn';
+
+export function getLocalizedQuestionText(question: Question, lang: Language = 'es'): string {
+  if (lang === 'en' && questionsEn[question.id]) {
+    return questionsEn[question.id];
+  }
+  return question.text;
+}
 
 export function formatQuestionForPair(
   rawText: string,
   actor: Player,
-  target?: Player | null
+  target?: Player | null,
+  lang: Language = 'es'
 ): string {
+  if (lang === 'en') {
+    if (!target) {
+      return rawText
+        .replace(/\{target\}/gi, 'your partner')
+        .replace(/\{target_pronoun\}/gi, 'them');
+    }
+    const label = target.name
+      ? target.name
+      : target.gender === 'female'
+      ? 'her'
+      : target.gender === 'male'
+      ? 'him'
+      : 'your partner';
+    return rawText
+      .replace(/\{target\}/gi, label)
+      .replace(/\{target_pronoun\}/gi, label);
+  }
+
   if (!target) {
     return rawText
       .replace(/a\s+\{target\}/gi, 'a tu pareja')
@@ -52,9 +79,11 @@ export function formatQuestionForPair(
 
 export function formatQuestionForGroup(
   rawText: string,
-  groupContext: GroupInteractionContext
+  groupContext: GroupInteractionContext,
+  lang: Language = 'es'
 ): string {
   let formatted = rawText;
+  const isEn = lang === 'en';
 
   // Format individual pairs
   groupContext.pairs.forEach((pair, idx) => {
@@ -62,22 +91,26 @@ export function formatQuestionForGroup(
     const p1Label = pair.player1.name
       ? pair.player1.name
       : pair.player1.gender === 'female'
-      ? 'Ella (♀️)'
+      ? (isEn ? 'Her (♀️)' : 'Ella (♀️)')
       : pair.player1.gender === 'male'
-      ? 'Él (♂️)'
-      : (pair.player1.id >= 1001 && pair.player1.id <= 1010 ? `Jugador ${pair.player1.id === 1010 ? '0' : pair.player1.id - 1000}` : `Jugador ${pairNum}A`);
+      ? (isEn ? 'Him (♂️)' : 'Él (♂️)')
+      : (pair.player1.id >= 1001 && pair.player1.id <= 1010
+        ? `${isEn ? 'Player' : 'Jugador'} ${pair.player1.id === 1010 ? '0' : pair.player1.id - 1000}`
+        : `${isEn ? 'Player' : 'Jugador'} ${pairNum}A`);
 
     const p2Label = pair.player2.name
       ? pair.player2.name
       : pair.player2.gender === 'female'
-      ? 'Ella (♀️)'
+      ? (isEn ? 'Her (♀️)' : 'Ella (♀️)')
       : pair.player2.gender === 'male'
-      ? 'Él (♂️)'
-      : (pair.player2.id >= 1001 && pair.player2.id <= 1010 ? `Jugador ${pair.player2.id === 1010 ? '0' : pair.player2.id - 1000}` : `Jugador ${pairNum}B`);
+      ? (isEn ? 'Him (♂️)' : 'Él (♂️)')
+      : (pair.player2.id >= 1001 && pair.player2.id <= 1010
+        ? `${isEn ? 'Player' : 'Jugador'} ${pair.player2.id === 1010 ? '0' : pair.player2.id - 1000}`
+        : `${isEn ? 'Player' : 'Jugador'} ${pairNum}B`);
 
     const pairTitle = pair.player1.name && pair.player2.name
-      ? `${pair.player1.name} y ${pair.player2.name}`
-      : `Pareja ${pairNum}`;
+      ? `${pair.player1.name} ${isEn ? '&' : 'y'} ${pair.player2.name}`
+      : `${isEn ? 'Pair' : 'Pareja'} ${pairNum}`;
 
     formatted = formatted
       .replace(new RegExp(`\\{PAREJA_${pairNum}\\}`, 'gi'), pairTitle)
@@ -91,10 +124,12 @@ export function formatQuestionForGroup(
     const soloLabel = sp.name
       ? sp.name
       : sp.gender === 'female'
-      ? 'Ella (♀️)'
+      ? (isEn ? 'Her (♀️)' : 'Ella (♀️)')
       : sp.gender === 'male'
-      ? 'Él (♂️)'
-      : (sp.id >= 1001 && sp.id <= 1010 ? `Jugador ${sp.id === 1010 ? '0' : sp.id - 1000}` : 'Jugador Elegido');
+      ? (isEn ? 'Him (♂️)' : 'Él (♂️)')
+      : (sp.id >= 1001 && sp.id <= 1010
+        ? `${isEn ? 'Player' : 'Jugador'} ${sp.id === 1010 ? '0' : sp.id - 1000}`
+        : (isEn ? 'Chosen Player' : 'Jugador Elegido'));
 
     formatted = formatted
       .replace(/\{PROTAGONISTA\}/gi, soloLabel)
@@ -103,7 +138,9 @@ export function formatQuestionForGroup(
 
   // Format group members / rest of group
   const groupCount = groupContext.groupMembers?.length || (groupContext.totalPlayers - 1);
-  const groupLabel = groupCount > 1 ? `los otros ${groupCount} participantes` : 'el resto del grupo';
+  const groupLabel = isEn
+    ? (groupCount > 1 ? `the other ${groupCount} players` : 'the rest of the group')
+    : (groupCount > 1 ? `los otros ${groupCount} participantes` : 'el resto del grupo');
   formatted = formatted
     .replace(/\{GRUPO\}/gi, groupLabel)
     .replace(/\{RESTO\}/gi, groupLabel);
@@ -112,8 +149,8 @@ export function formatQuestionForGroup(
   if (groupContext.pairs.length > 0) {
     const p1 = groupContext.pairs[0];
     const pairTitle = p1.player1.name && p1.player2.name
-      ? `${p1.player1.name} y ${p1.player2.name}`
-      : `la Pareja 1`;
+      ? `${p1.player1.name} ${isEn ? '&' : 'y'} ${p1.player2.name}`
+      : (isEn ? 'Pair 1' : 'la Pareja 1');
     formatted = formatted.replace(/\{PAREJA_ELEGIDA\}/gi, pairTitle);
   }
 
@@ -121,14 +158,14 @@ export function formatQuestionForGroup(
   if (groupContext.pairs.length >= 2) {
     const jc1 = groupContext.pairs[0].player1;
     const jc2 = groupContext.pairs[1].player2;
-    const jc1Label = jc1.name || (jc1.gender === 'female' ? 'Ella (♀️)' : jc1.gender === 'male' ? 'Él (♂️)' : 'Jugador 1');
-    const jc2Label = jc2.name || (jc2.gender === 'female' ? 'Ella (♀️)' : jc2.gender === 'male' ? 'Él (♂️)' : 'Jugador 2');
+    const jc1Label = jc1.name || (jc1.gender === 'female' ? (isEn ? 'Her (♀️)' : 'Ella (♀️)') : jc1.gender === 'male' ? (isEn ? 'Him (♂️)' : 'Él (♂️)') : (isEn ? 'Player 1' : 'Jugador 1'));
+    const jc2Label = jc2.name || (jc2.gender === 'female' ? (isEn ? 'Her (♀️)' : 'Ella (♀️)') : jc2.gender === 'male' ? (isEn ? 'Him (♂️)' : 'Él (♂️)') : (isEn ? 'Player 2' : 'Jugador 2'));
     formatted = formatted
       .replace(/\{JUGADOR_CRUZADO_1\}/gi, jc1Label)
       .replace(/\{JUGADOR_CRUZADO_2\}/gi, jc2Label);
   }
 
-  return formatted.replace(/\ba a\b/gi, 'a');
+  return isEn ? formatted : formatted.replace(/\ba a\b/gi, 'a');
 }
 
 export const questions: Question[] = [
@@ -228,6 +265,30 @@ export const questions: Question[] = [
     text: '¿Qué pequeño hábito cotidiano o detalle sencillo te levanta el ánimo casi de inmediato?',
     level: 'love',
     type: 'question',
+    category: 'romantic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_13',
+    text: '¿Cómo recargas energía cuando te sientes agotado/a mentalmente y cómo sería una tarde perfecta sin estrés para ti?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_14',
+    text: '¿Qué situación o preocupación te ha ocupado la mente esta semana y te gustaría soltar ahora mismo?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_15',
+    text: 'Cuéntale a {target} cuál fue tu primera impresión sincera al conocerse y qué es lo que más te ha sorprendido desde entonces.',
+    level: 'love',
+    type: 'dare',
     category: 'romantic',
     depthBlock: 1,
   },
@@ -334,6 +395,38 @@ export const questions: Question[] = [
     text: 'Toma las manos de {target}, respiren juntos al mismo ritmo durante 20 segundos y dile una cosa que te transmite calma de su presencia.',
     level: 'love',
     type: 'dare',
+    category: 'romantic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_14',
+    text: 'Si el tiempo y el dinero no fueran un límite, ¿qué te encantaría construir o vivir en los próximos cinco años?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_15',
+    text: '¿Qué valores o tradiciones de tu familia te gustaría conservar siempre y cuáles prefieres dejar atrás?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_16',
+    text: '¿En qué aspectos sientes que has crecido o cambiado más como persona durante los últimos tres años?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_17',
+    text: '¿Cuál es ese sueño secreto o ambición que casi nunca cuentas por miedo a que no se cumpla?',
+    level: 'love',
+    type: 'question',
     category: 'romantic',
     depthBlock: 2,
   },
@@ -454,6 +547,30 @@ export const questions: Question[] = [
   {
     id: 'love_b3_15',
     text: '¿Qué momento compartido con {target} te gustaría recordar dentro de un año y qué te gustaría vivir juntos pronto?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_16',
+    text: '¿Qué significa realmente para ti sentirte profundamente respetado/a, escuchado/a y amado/a en una relación?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_17',
+    text: '¿Hay algún gesto o ritual pequeño que te gustaría compartir más seguido con {target} para sentirse todavía más cerca?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_18',
+    text: 'Comparte algo de tu pasado que antes te avergonzaba, pero que hoy miras con compasión y cariño hacia ti mismo/a.',
     level: 'love',
     type: 'question',
     category: 'romantic',
@@ -1792,19 +1909,52 @@ export const getRandomQuestion = (
     }
   }
 
-  // Filter out used questions if provided
-  if (usedQuestionIds && usedQuestionIds.length > 0) {
-    const unused = levelQuestions.filter(q => !usedQuestionIds.includes(q.id));
-    if (unused.length > 0) {
-      levelQuestions = unused;
+  const usedList = usedQuestionIds || [];
+  const usedSet = new Set(usedList);
+
+  // If a narrow groupMode bucket is completely exhausted, broaden to all group questions for this level first
+  if (isGroup && groupMode && usedList.length > 0) {
+    const unusedInMode = levelQuestions.filter(q => !usedSet.has(q.id));
+    if (unusedInMode.length === 0) {
+      let broaderGroup = getQuestionsByLevel(level, categories, true, undefined, customQuestions, hiddenQuestionIds);
+      if (preferredType) {
+        const matchingType = broaderGroup.filter(q => q.type === preferredType);
+        if (matchingType.length > 0) {
+          broaderGroup = matchingType;
+        }
+      }
+      const unusedBroader = broaderGroup.filter(q => !usedSet.has(q.id));
+      if (unusedBroader.length > 0) {
+        levelQuestions = unusedBroader;
+      } else if (broaderGroup.length > levelQuestions.length) {
+        levelQuestions = broaderGroup;
+      }
     }
-    // If all questions used, reset and use all
+  }
+
+  // Filter out used questions if provided
+  let candidates = levelQuestions;
+  if (usedList.length > 0) {
+    const unused = levelQuestions.filter(q => !usedSet.has(q.id));
+    if (unused.length > 0) {
+      candidates = unused;
+    } else if (levelQuestions.length > 1) {
+      // Deck fully exhausted: pick from the least-recently-seen portion (oldest 35%, never the most recent)
+      const byRecency = [...levelQuestions].sort(
+        (a, b) => usedList.lastIndexOf(a.id) - usedList.lastIndexOf(b.id)
+      );
+      const oldestSliceSize = Math.max(
+        1,
+        Math.min(byRecency.length - 1, Math.ceil(byRecency.length * 0.35))
+      );
+      candidates = byRecency.slice(0, oldestSliceSize);
+    }
   }
 
   // For "Enamorarse" ('love'), progress naturally across emotional depth blocks (Bloque I -> II -> III)
   if (level === 'love') {
     for (const block of [1, 2, 3] as const) {
-      const inBlock = levelQuestions.filter(q => q.depthBlock === block);
+      const inBlock = candidates.filter(q => q.depthBlock === block);
       if (inBlock.length > 0) {
         const idx = Math.floor(Math.random() * inBlock.length);
         return inBlock[idx];
@@ -1812,8 +1962,8 @@ export const getRandomQuestion = (
     }
   }
 
-  const randomIndex = Math.floor(Math.random() * levelQuestions.length);
-  return levelQuestions[randomIndex];
+  const randomIndex = Math.floor(Math.random() * candidates.length);
+  return candidates[randomIndex];
 };
 
 export const getQuestionsByCategory = (category: QuestionCategory): Question[] => {

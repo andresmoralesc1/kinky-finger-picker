@@ -1,115 +1,73 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
-  Animated,
   ScrollView,
   Switch,
   useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { IntensityLevel, QuestionCategory, Settings } from '../types';
-import AccessibleTouchable from '../components/AccessibleTouchable';
 import { SwipeableScreen } from '../components/SwipeGesture';
+import { WarpDesignCard, buildIntensityWarpCards } from '../components/ui/WarpCarousel';
+import {
+  OpticAmbientGlow,
+  OpticHeader,
+  OpticMeshCard,
+  OPTIC_TONES,
+} from '../components/ui/OpticSurface';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 import { soundManager } from '../utils/sounds';
+import { ModernIcon } from '../components/ui/ModernIcon';
 
 interface Props {
   settings: Settings;
   onUpdateSettings: (settings: Settings) => void;
   onSelectLevel: (level: IntensityLevel) => void;
   onBack: () => void;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
 }
 
-const QUICK_CATEGORIES: Array<{ id: QuestionCategory; label: string; emoji: string }> = [
-  { id: 'classic', label: 'Clásico', emoji: '🎲' },
-  { id: 'romantic', label: 'Romántico', emoji: '💘' },
-  { id: 'party', label: 'Fiesta', emoji: '🎉' },
-  { id: 'nsfw', label: 'Picante +18', emoji: '🔥' },
-];
-
-const LEVEL_CARDS: Array<{
-  id: IntensityLevel;
-  emoji: string;
-  title: string;
-  subtitle: string;
-  detail: string;
-  gradient: readonly [string, string];
-  hint: string;
-}> = [
-  {
-    id: 'love',
-    emoji: '💞',
-    title: 'Enamorarse',
-    subtitle: 'Conexión profunda',
-    detail: '3 bloques progresivos para conocerse de verdad',
-    gradient: ['#BE185D', '#6D1446'] as const,
-    hint: 'Preguntas profundas y dinámicas de conexión inspiradas en psicología para conocerse mejor',
-  },
-  {
-    id: 'mild',
-    emoji: '🌶️',
-    title: 'Suave',
-    subtitle: 'Coqueto y divertido',
-    detail: 'Ideal para romper el hielo y reír en grupo',
-    gradient: ['#059669', '#065F46'] as const,
-    hint: 'Preguntas coquetas y divertidas para romper el hielo',
-  },
-  {
-    id: 'spicy',
-    emoji: '🌶️🌶️',
-    title: 'Picante',
-    subtitle: 'Subiendo el calor',
-    detail: 'Besos, confesiones y retos directos',
-    gradient: ['#EA580C', '#9A3412'] as const,
-    hint: 'Subiendo la temperatura con besos y retos directos',
-  },
-  {
-    id: 'extreme',
-    emoji: '🌶️🌶️🌶️',
-    title: 'Extremo',
-    subtitle: 'Sin límites · +18',
-    detail: 'Solo para grupos con total confianza',
-    gradient: ['#E50914', '#8E0E00'] as const,
-    hint: 'Sin filtros ni límites, solo adultos mayores de 18',
-  },
-];
+const LEVEL_ORDER: IntensityLevel[] = ['love', 'mild', 'spicy', 'extreme'];
 
 export default function LevelSelectionScreen({
   settings,
   onUpdateSettings,
   onSelectLevel,
   onBack,
+  soundEnabled = true,
+  onToggleSound,
 }: Props) {
   const { width } = useWindowDimensions();
   const { theme } = useTheme();
-  const isTwoCol = width >= 560;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const cardAnims = useRef(LEVEL_CARDS.map(() => new Animated.Value(0))).current;
+  const { lang, toggleLang, tr } = useLanguage();
+  const isFourCol = width >= 780;
 
-  useEffect(() => {
-    Animated.timing(fadeAnim, {
-      toValue: 1,
-      duration: 320,
-      useNativeDriver: true,
-    }).start();
+  const [focusedLevel, setFocusedLevel] = useState<IntensityLevel>(settings.lastLevel || 'love');
+  const intensityCards = useMemo(() => buildIntensityWarpCards(lang), [lang]);
+  const activeTone = OPTIC_TONES[focusedLevel] || OPTIC_TONES.love;
 
-    cardAnims.forEach((anim, idx) => {
-      Animated.timing(anim, {
-        toValue: 1,
-        delay: 60 + idx * 70,
-        duration: 360,
-        useNativeDriver: true,
-      }).start();
-    });
-  }, []);
+  const levelLabels: Record<IntensityLevel, string> = {
+    love: tr('Enamorarse', 'Fall in Love'),
+    mild: tr('Suave', 'Mild'),
+    spicy: tr('Picante', 'Spicy'),
+    extreme: tr('Extremo', 'Extreme'),
+  };
+
+  const quickCategories: Array<{ id: QuestionCategory; label: string }> = [
+    { id: 'classic', label: tr('Clásico', 'Classic') },
+    { id: 'romantic', label: tr('Romántico', 'Romantic') },
+    { id: 'party', label: tr('Fiesta', 'Party') },
+    { id: 'nsfw', label: tr('Picante +18', 'Spicy +18') },
+  ];
 
   const toggleCategory = (category: QuestionCategory) => {
     const isActive = settings.categories.includes(category);
     const next = isActive
-      ? settings.categories.filter(c => c !== category)
+      ? settings.categories.filter((c) => c !== category)
       : [...settings.categories, category];
     if (next.length === 0) return;
     soundManager.playSound('tap');
@@ -121,21 +79,55 @@ export default function LevelSelectionScreen({
     onUpdateSettings({ ...settings, autoEscalate: value });
   };
 
+  const handleLaunchLevel = (lvl: IntensityLevel) => {
+    soundManager.playSound('tap');
+    onSelectLevel(lvl);
+  };
+
   return (
     <SwipeableScreen onBack={onBack} canGoBack={true}>
-      <Animated.View style={[styles.container, { opacity: fadeAnim, backgroundColor: theme.colors.background }]}>
-        <View style={styles.topHeader}>
-          <AccessibleTouchable
-            style={styles.backButton}
-            onPress={onBack}
-            accessibilityLabel="Volver"
-            accessibilityHint="Regresar a la selección de modo"
-            accessibilityRole="button"
-          >
-            <Text style={styles.backButtonText}>← Volver</Text>
-          </AccessibleTouchable>
-          <Text style={styles.topHint}>Paso 2 de 2</Text>
-        </View>
+      <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+        <OpticAmbientGlow color={activeTone.glow} intensity={0.22} />
+
+        <OpticHeader
+          title={tr('Intensidad', 'Intensity')}
+          backLabel={tr('Volver', 'Back')}
+          onBack={onBack}
+          rightSlot={
+            <>
+              <TouchableOpacity
+                style={styles.ghostLangBtn}
+                onPress={toggleLang}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={tr('Cambiar idioma a inglés', 'Switch language to Spanish')}
+              >
+                <ModernIcon name="globe" size={18} color="#D4D4D8" strokeWidth={1.7} />
+                <Text style={styles.ghostLangText}>{lang === 'es' ? 'ES' : 'EN'}</Text>
+              </TouchableOpacity>
+              {onToggleSound && (
+                <TouchableOpacity
+                  style={styles.ghostIconBtn}
+                  onPress={onToggleSound}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    soundEnabled
+                      ? tr('Silenciar sonido', 'Mute audio')
+                      : tr('Activar sonido', 'Unmute audio')
+                  }
+                >
+                  <ModernIcon
+                    name={soundEnabled ? 'volume-on' : 'volume-off'}
+                    size={20}
+                    color={soundEnabled ? '#E4E4E7' : '#FF4D5A'}
+                    strokeWidth={1.75}
+                  />
+                </TouchableOpacity>
+              )}
+            </>
+          }
+        />
 
         <ScrollView
           style={styles.scrollView}
@@ -143,55 +135,40 @@ export default function LevelSelectionScreen({
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.innerContent}>
-            <Text style={[styles.title, { color: theme.colors.primary }]}>Elige la Intensidad</Text>
-            <Text style={styles.subtitle}>Desde conocerse profundamente hasta retos sin filtros</Text>
+            <Text style={styles.stepEyebrow}>{tr('PASO 2 DE 2', 'STEP 2 OF 2')}</Text>
+            <Text style={styles.title}>{tr('Elige la Intensidad', 'Choose Intensity')}</Text>
+            <Text style={styles.subtitle}>
+              {tr(
+                'Toca cualquier nivel para iniciar la partida al instante',
+                'Tap any intensity deck to start playing right away'
+              )}
+            </Text>
 
-            <View style={[styles.levelsGrid, isTwoCol && styles.levelsGridTwoCol]}>
-              {LEVEL_CARDS.map((card, idx) => (
-                <Animated.View
-                  key={card.id}
-                  style={[
-                    styles.levelCardWrap,
-                    isTwoCol && styles.levelCardWrapTwoCol,
-                    { opacity: cardAnims[idx] },
-                  ]}
-                >
-                  <TouchableOpacity
-                    style={[styles.button, !isTwoCol && styles.buttonStacked]}
-                    onPress={() => {
-                      soundManager.playSound('tap');
-                      onSelectLevel(card.id);
-                    }}
-                    activeOpacity={0.88}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Nivel ${card.title}`}
-                    accessibilityHint={card.hint}
-                  >
-                    <LinearGradient
-                      colors={card.gradient}
-                      style={[styles.gradient, !isTwoCol && styles.gradientStacked]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                    >
-                      <Text style={[styles.buttonEmoji, !isTwoCol && styles.buttonEmojiStacked]}>
-                        {card.emoji}
-                      </Text>
-                      <View style={!isTwoCol ? styles.stackedTextWrap : styles.centeredTextWrap}>
-                        <Text style={styles.buttonText}>{card.title}</Text>
-                        <Text style={styles.buttonSubtext}>{card.subtitle}</Text>
-                        <Text style={styles.buttonDetail}>{card.detail}</Text>
-                      </View>
-                    </LinearGradient>
-                  </TouchableOpacity>
-                </Animated.View>
-              ))}
+            {/* All 4 Luminous Intensity Cards Visible Simultaneously (Zero Carousel / Zero Transition) */}
+            <View style={styles.cardsGrid}>
+              {intensityCards.map((card, idx) => {
+                const lvl = (card.id as IntensityLevel) || LEVEL_ORDER[idx] || 'love';
+                return (
+                  <View key={lvl} style={isFourCol ? styles.cardSlotFour : styles.cardSlotTwo}>
+                    <WarpDesignCard
+                      card={card}
+                      showCenterMetric={true}
+                      selected={settings.lastLevel === lvl}
+                      selectedLabel={tr('Último', 'Last')}
+                      onHoverIn={() => setFocusedLevel(lvl)}
+                      onPress={() => handleLaunchLevel(lvl)}
+                      accessibilityLabel={tr(`Nivel ${levelLabels[lvl]}`, `${levelLabels[lvl]} Level`)}
+                    />
+                  </View>
+                );
+              })}
             </View>
 
-            {/* Pre-game Quick Options: Category Filters + Progressive Escalation */}
-            <View style={[styles.optionsCard, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
-              <Text style={styles.optionsTitle}>Filtros de la partida</Text>
+            {/* Matching Luminous Obsidian Filters */}
+            <OpticMeshCard tone="obsidian" style={styles.optionsCardWrap} contentStyle={styles.optionsCardInner}>
+              <Text style={styles.optionsTitle}>{tr('FILTROS DE LA PARTIDA', 'GAME FILTERS')}</Text>
               <View style={styles.categoryGrid}>
-                {QUICK_CATEGORIES.map((cat) => {
+                {quickCategories.map((cat) => {
                   const active = settings.categories.includes(cat.id);
                   return (
                     <TouchableOpacity
@@ -199,19 +176,18 @@ export default function LevelSelectionScreen({
                       style={[
                         styles.categoryTile,
                         active && {
-                          borderColor: theme.colors.primary,
-                          backgroundColor: 'rgba(255,255,255,0.1)',
+                          borderColor: activeTone.border,
+                          backgroundColor: 'rgba(255, 255, 255, 0.07)',
                         },
                       ]}
                       onPress={() => toggleCategory(cat.id)}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                     >
-                      <Text style={styles.categoryTileEmoji}>{cat.emoji}</Text>
                       <Text style={[styles.categoryTileText, active && styles.categoryTileTextActive]}>
                         {cat.label}
                       </Text>
-                      <Text style={[styles.categoryCheck, active && { color: theme.colors.primary }]}>
+                      <Text style={[styles.categoryCheck, active && { color: activeTone.accent }]}>
                         {active ? '✓' : '○'}
                       </Text>
                     </TouchableOpacity>
@@ -221,24 +197,34 @@ export default function LevelSelectionScreen({
 
               <View style={styles.escalateRow}>
                 <View style={styles.escalateTextWrap}>
-                  <Text style={styles.escalateLabel}>📈 Escalada automática</Text>
+                  <Text style={styles.escalateLabel}>
+                    {tr('Escalada automática', 'Auto-escalate')}
+                  </Text>
                   <Text style={styles.escalateSub}>
-                    Sube la intensidad cada {settings.escalateEveryRounds || 4} rondas completadas (Enamorarse → Suave → Picante → Extremo)
+                    {tr(
+                      `Sube la intensidad cada ${settings.escalateEveryRounds || 4} rondas completadas`,
+                      `Increases intensity every ${settings.escalateEveryRounds || 4} completed rounds`
+                    )}
                   </Text>
                 </View>
                 <Switch
                   value={Boolean(settings.autoEscalate)}
                   onValueChange={toggleAutoEscalate}
-                  trackColor={{ false: '#333', true: theme.colors.primary }}
-                  thumbColor="#fff"
+                  trackColor={{ false: '#27272A', true: activeTone.glow }}
+                  thumbColor="#FFFFFF"
                 />
               </View>
-            </View>
+            </OpticMeshCard>
 
-            <Text style={styles.note}>Puedes subir o bajar de nivel en cualquier momento del juego</Text>
+            <Text style={styles.note}>
+              {tr(
+                'Puedes subir o bajar de nivel en cualquier momento del juego.',
+                'You can dial intensity up or down anytime during the game.'
+              )}
+            </Text>
           </View>
         </ScrollView>
-      </Animated.View>
+      </View>
     </SwipeableScreen>
   );
 }
@@ -246,32 +232,29 @@ export default function LevelSelectionScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#050205',
+    backgroundColor: '#000000',
   },
-  topHeader: {
+  ghostLangBtn: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 42,
-    paddingHorizontal: 20,
-    paddingBottom: 6,
-    zIndex: 10,
-  },
-  backButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    minHeight: 44,
     justifyContent: 'center',
+    gap: 5,
+    minHeight: 44,
+    paddingHorizontal: 8,
+    backgroundColor: 'transparent',
   },
-  backButtonText: {
-    color: '#fff',
-    fontSize: 17,
+  ghostLangText: {
+    color: '#E4E4E7',
+    fontSize: 12,
     fontWeight: '700',
+    letterSpacing: 0.6,
   },
-  topHint: {
-    color: 'rgba(255,255,255,0.58)',
-    fontSize: 13,
-    fontWeight: '700',
+  ghostIconBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
   },
   scrollView: {
     flex: 1,
@@ -280,155 +263,98 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 32,
+    paddingHorizontal: 18,
+    paddingTop: 22,
+    paddingBottom: 44,
   },
   innerContent: {
     width: '100%',
-    maxWidth: 780,
+    maxWidth: 1040,
     alignItems: 'center',
+  },
+  stepEyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#71717A',
+    letterSpacing: 1.5,
+    marginBottom: 4,
   },
   title: {
     fontSize: 30,
-    fontWeight: '900',
-    color: '#E50914',
-    marginBottom: 6,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    marginBottom: 4,
     textAlign: 'center',
-    letterSpacing: -0.5,
+    letterSpacing: -0.9,
   },
   subtitle: {
-    fontSize: 15,
-    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 13.5,
+    color: '#A1A1AA',
     marginBottom: 22,
     textAlign: 'center',
   },
-  levelsGrid: {
+  cardsGrid: {
     width: '100%',
-    gap: 12,
-  },
-  levelsGridTwoCol: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 14,
-  },
-  levelCardWrap: {
-    width: '100%',
-  },
-  levelCardWrapTwoCol: {
-    width: '48.8%',
-  },
-  button: {
-    width: '100%',
-    minHeight: 152,
-    borderRadius: 20,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.38,
-    shadowRadius: 10,
-    elevation: 8,
-  },
-  buttonStacked: {
-    minHeight: 96,
-  },
-  gradient: {
-    flex: 1,
     justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
-  gradientStacked: {
-    flexDirection: 'row',
-    justifyContent: 'flex-start',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
     gap: 14,
   },
-  centeredTextWrap: {
-    alignItems: 'center',
+  cardSlotFour: {
+    width: '23.4%',
+    minWidth: 180,
+    maxWidth: 242,
   },
-  stackedTextWrap: {
-    alignItems: 'flex-start',
-    flex: 1,
+  cardSlotTwo: {
+    width: '47.5%',
+    maxWidth: 220,
   },
-  buttonEmoji: {
-    fontSize: 32,
-    marginBottom: 6,
-  },
-  buttonEmojiStacked: {
-    fontSize: 28,
-    marginBottom: 0,
-    minWidth: 56,
-    textAlign: 'center',
-  },
-  buttonText: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: '#fff',
-    marginBottom: 2,
-  },
-  buttonSubtext: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.94)',
-    marginBottom: 3,
-  },
-  buttonDetail: {
-    fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.78)',
-    textAlign: 'center',
-  },
-  optionsCard: {
+  optionsCardWrap: {
     width: '100%',
-    marginTop: 20,
-    borderRadius: 20,
+    maxWidth: 820,
+    marginTop: 26,
+  },
+  optionsCardInner: {
     padding: 18,
-    borderWidth: 1,
   },
   optionsTitle: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 13,
-    fontWeight: '800',
+    color: '#71717A',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.4,
     marginBottom: 12,
-    letterSpacing: 0.4,
   },
   categoryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 14,
+    marginBottom: 16,
   },
   categoryTile: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     paddingVertical: 10,
-    paddingHorizontal: 13,
+    paddingHorizontal: 14,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.12)',
-    minHeight: 44,
-  },
-  categoryTileEmoji: {
-    fontSize: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    minHeight: 42,
   },
   categoryTileText: {
-    color: 'rgba(255,255,255,0.62)',
+    color: '#A1A1AA',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   categoryTileTextActive: {
-    color: '#fff',
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   categoryCheck: {
-    color: 'rgba(255,255,255,0.35)',
+    color: '#52525B',
     fontSize: 13,
-    fontWeight: '900',
+    fontWeight: '800',
   },
   escalateRow: {
     flexDirection: 'row',
@@ -436,27 +362,27 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingTop: 14,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
     gap: 12,
   },
   escalateTextWrap: {
     flex: 1,
   },
   escalateLabel: {
-    color: '#fff',
-    fontSize: 15,
+    color: '#FFFFFF',
+    fontSize: 14.5,
     fontWeight: '700',
   },
   escalateSub: {
-    color: 'rgba(255,255,255,0.65)',
+    color: '#A1A1AA',
     fontSize: 12,
     marginTop: 2,
     lineHeight: 17,
   },
   note: {
     marginTop: 18,
-    color: 'rgba(255, 255, 255, 0.58)',
-    fontSize: 13,
+    color: '#71717A',
+    fontSize: 12.5,
     textAlign: 'center',
   },
 });

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, Animated, Image } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { GameMode, IntensityLevel, Player, Settings, GameStats, Question, PlayerStats, UserProgress, Achievement, DailyChallengeProgress, Screen, GroupInteractionContext, SessionScoreEntry, ThemeName } from './src/types';
+import { GameMode, IntensityLevel, Player, Settings, GameStats, Question, PlayerStats, UserProgress, Achievement, DailyChallengeProgress, Screen, GroupInteractionContext, SessionScoreEntry, ThemeName, Language } from './src/types';
 // Note: Navigation uses a lightweight hand-rolled state machine (useState<Screen> + ScreenTransition)
 // rather than @react-navigation to optimize bundle size and startup speed for mobile and web.
 import ModeSelectionScreen from './src/screens/ModeSelectionScreen';
@@ -21,6 +21,7 @@ import AchievementUnlockedModal from './src/components/AchievementUnlockedModal'
 import { ScreenTransition, TransitionType, TransitionDirection } from './src/components/ScreenTransition';
 import { OfflineIndicator } from './src/components/PWAInstallButton';
 import { ThemeProvider } from './src/context/ThemeContext';
+import { LanguageProvider } from './src/context/LanguageContext';
 import { StorageService, defaultSettings, defaultStats, defaultUserProgress } from './src/utils/storage';
 import { soundManager } from './src/utils/sounds';
 import { checkAchievements } from './src/utils/achievements';
@@ -72,10 +73,10 @@ function LoadingScreen() {
             transform: [{ scale: pulseValue }],
           },
         ]}
-        resizeMode="contain"
+        resizeMode="cover"
       />
       <Text style={loadingStyles.title}>Kinky Finger Picker</Text>
-      <Text style={loadingStyles.subtitle}>Cargando el juego...</Text>
+      <Text style={loadingStyles.subtitle}>Cargando · Loading...</Text>
     </View>
   );
 }
@@ -83,24 +84,26 @@ function LoadingScreen() {
 const loadingStyles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: '#000000',
     justifyContent: 'center',
     alignItems: 'center',
   },
   logo: {
-    width: 250,
-    height: 250,
-    marginBottom: 30,
+    width: 140,
+    height: 140,
+    borderRadius: 34,
+    marginBottom: 24,
   },
   title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#E50914',
-    marginBottom: 10,
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.6,
+    marginBottom: 8,
   },
   subtitle: {
-    fontSize: 16,
-    color: '#FFF',
+    fontSize: 14,
+    color: '#A1A1AA',
   },
 });
 
@@ -221,6 +224,13 @@ export default function App() {
     soundManager.init();
   }, []);
 
+  // Keep web document lang attribute synced with selected language
+  useEffect(() => {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.lang = settings.language || 'es';
+    }
+  }, [settings.language]);
+
   // Navigate to screen with transition
   const navigateToScreen = (screen: Screen) => {
     setPreviousScreen(currentScreen);
@@ -245,6 +255,7 @@ export default function App() {
         loadedPlayerNames,
         loadedFavorites,
         loadedHidden,
+        loadedUsedQuestions,
         tutorialSeen,
         loadedUserProgress,
         loadedChallenges,
@@ -255,6 +266,7 @@ export default function App() {
         StorageService.getPlayerNames(),
         StorageService.getFavoriteQuestionIds(),
         StorageService.getHiddenQuestionIds(),
+        StorageService.getUsedQuestionIds(),
         StorageService.getTutorialSeen(),
         StorageService.getUserProgress(),
         StorageService.getDailyChallenges(),
@@ -266,6 +278,7 @@ export default function App() {
       setCustomNames(loadedPlayerNames);
       setFavoriteQuestionIds(loadedFavorites);
       setHiddenQuestionIds(loadedHidden);
+      setUsedQuestionIds(loadedUsedQuestions);
       setUserProgress(loadedUserProgress);
 
       // Check if it's a new day and reset daily challenges if needed
@@ -442,9 +455,18 @@ export default function App() {
     player: Player,
     outcome: 'complete' | 'skip' | 'punishment'
   ) => {
+    const isEn = settings.language === 'en';
     const label =
       player.name?.trim() ||
-      (player.gender === 'female' ? 'Ella ♀️' : player.gender === 'male' ? 'Él ♂️' : `Jugador ${player.id % 100}`);
+      (player.gender === 'female'
+        ? isEn
+          ? 'Her ♀️'
+          : 'Ella ♀️'
+        : player.gender === 'male'
+        ? isEn
+          ? 'Him ♂️'
+          : 'Él ♂️'
+        : `${isEn ? 'Player' : 'Jugador'} ${player.id % 100}`);
     const key = player.name?.trim() ? `name:${player.name.trim().toLowerCase()}` : `id:${player.id}`;
     const basePoints = intensityLevel === 'extreme' ? 25 : intensityLevel === 'spicy' ? 15 : 10;
 
@@ -484,6 +506,20 @@ export default function App() {
     });
   };
 
+  const markQuestionSeen = (questionId: string) => {
+    if (!questionId) return;
+    setUsedQuestionIds(prev => {
+      const next = [...prev.filter(id => id !== questionId), questionId].slice(-600);
+      StorageService.saveUsedQuestionIds(next);
+      return next;
+    });
+  };
+
+  const handleResetUsedQuestions = async () => {
+    setUsedQuestionIds([]);
+    await StorageService.clearUsedQuestionIds();
+  };
+
   const handleQuestionComplete = (
     questionId: string,
     category?: string,
@@ -496,8 +532,8 @@ export default function App() {
     }
 
     try {
-      // Mark question as used
-      setUsedQuestionIds([...usedQuestionIds, questionId]);
+      // Mark question as seen (deduplicated & persisted in chronological LRU order)
+      markQuestionSeen(questionId);
 
       // Update live party scoreboard
       updateLiveSessionScore(selectedPlayer, wasPunishment ? 'punishment' : 'complete');
@@ -507,19 +543,32 @@ export default function App() {
       setSessionRoundCount(nextRoundCount);
       if (settings.autoEscalate) {
         const every = settings.escalateEveryRounds || 4;
+        const isEn = settings.language === 'en';
         if (nextRoundCount > 0 && nextRoundCount % every === 0) {
           if (intensityLevel === 'love') {
             setIntensityLevel('mild');
             soundManager.playSound('levelUp');
-            showEscalationBanner('📈 ¡Subió la temperatura! Ahora en nivel SUAVE 🌶️');
+            showEscalationBanner(
+              isEn
+                ? '📈 Heating up! Now on MILD level 🌶️'
+                : '📈 ¡Subió la temperatura! Ahora en nivel SUAVE 🌶️'
+            );
           } else if (intensityLevel === 'mild') {
             setIntensityLevel('spicy');
             soundManager.playSound('levelUp');
-            showEscalationBanner('📈 ¡Subió la temperatura! Ahora en nivel PICANTE 🌶️🌶️');
+            showEscalationBanner(
+              isEn
+                ? '📈 Heating up! Now on SPICY level 🌶️🌶️'
+                : '📈 ¡Subió la temperatura! Ahora en nivel PICANTE 🌶️🌶️'
+            );
           } else if (intensityLevel === 'spicy') {
             setIntensityLevel('extreme');
             soundManager.playSound('levelUp');
-            showEscalationBanner('🔥 ¡Temperatura al máximo! Ahora en nivel EXTREMO 🌶️🌶️🌶️');
+            showEscalationBanner(
+              isEn
+                ? '🔥 Max heat! Now on EXTREME level 🌶️🌶️🌶️'
+                : '🔥 ¡Temperatura al máximo! Ahora en nivel EXTREMO 🌶️🌶️🌶️'
+            );
           }
         }
       }
@@ -618,8 +667,8 @@ export default function App() {
       return;
     }
 
-    // Mark question as used
-    setUsedQuestionIds([...usedQuestionIds, questionId]);
+    // Mark question as seen
+    markQuestionSeen(questionId);
 
     // Update live party scoreboard
     updateLiveSessionScore(selectedPlayer, 'skip');
@@ -666,7 +715,6 @@ export default function App() {
     navigateToScreen('mode');
     setSelectedPlayer(null);
     setGroupContext(null);
-    setUsedQuestionIds([]);
     setPlayerSkipCounts(new Map());
   };
 
@@ -742,9 +790,19 @@ export default function App() {
     await saveSettings({ ...settings, selectedTheme: themeName });
   };
 
+  const isAudioEnabled = settings.soundEnabled || settings.musicEnabled;
+
   const handleToggleSound = async () => {
-    const nextEnabled = !settings.soundEnabled;
-    await saveSettings({ ...settings, soundEnabled: nextEnabled });
+    const nextEnabled = !isAudioEnabled;
+    await saveSettings({
+      ...settings,
+      soundEnabled: nextEnabled,
+      musicEnabled: nextEnabled,
+    });
+  };
+
+  const handleChangeLanguage = async (language: Language) => {
+    await saveSettings({ ...settings, language });
   };
 
   const handleToggleFavorite = async (questionId: string) => {
@@ -813,6 +871,15 @@ export default function App() {
     soundManager.playSound('tap');
   };
 
+  const handleQuickLevel = (level: IntensityLevel) => {
+    const mode: GameMode = level === 'love' ? 'couple' : settings.lastMode || 'hetero';
+    setGameMode(mode);
+    setIntensityLevel(level);
+    saveSettings({ ...settings, lastMode: mode, lastLevel: level });
+    navigateToScreen('game');
+    soundManager.playSound('tap');
+  };
+
   const handleResetStats = async () => {
     await StorageService.resetStats();
     const newStats = await StorageService.getStats();
@@ -836,6 +903,7 @@ export default function App() {
   }
 
   return (
+    <LanguageProvider language={settings.language || 'es'} onChangeLanguage={handleChangeLanguage}>
     <ThemeProvider themeName={settings.selectedTheme}>
     <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar style="light" />
@@ -864,12 +932,15 @@ export default function App() {
             onSelectMode={handleModeSelect}
             onQuickPlay={handleQuickPlay}
             onQuickLove={handleQuickLove}
+            onQuickLevel={handleQuickLevel}
             onOpenSettings={handleOpenSettings}
             onOpenStats={handleOpenStats}
             onOpenAchievements={handleOpenAchievements}
             onOpenDailyChallenges={handleOpenDailyChallenges}
             onOpenThemes={handleOpenThemes}
             onOpenTutorial={handleOpenTutorial}
+            soundEnabled={isAudioEnabled}
+            onToggleSound={handleToggleSound}
             userLevel={userProgress.level}
             lastMode={settings.lastMode}
             lastLevel={settings.lastLevel}
@@ -892,6 +963,8 @@ export default function App() {
             onUpdateSettings={saveSettings}
             onSelectLevel={handleLevelSelect}
             onBack={handleBackToMode}
+            soundEnabled={isAudioEnabled}
+            onToggleSound={handleToggleSound}
           />
         </ScreenTransition>
       )}
@@ -917,7 +990,7 @@ export default function App() {
             coupleTurnIndex={coupleTurnIndex}
             onAdvanceCoupleTurn={() => setCoupleTurnIndex(prev => prev + 1)}
             onResetSessionScores={handleResetSessionScores}
-            soundEnabled={settings.soundEnabled}
+            soundEnabled={isAudioEnabled}
             onToggleSound={handleToggleSound}
             onPlayerSelected={handlePlayerSelected}
             onBack={handleBackToLevel}
@@ -944,6 +1017,7 @@ export default function App() {
               settings={settings}
               customQuestions={customQuestions}
               usedQuestionIds={settings.avoidRepetition ? usedQuestionIds : []}
+              onQuestionSeen={markQuestionSeen}
               favoriteQuestionIds={favoriteQuestionIds}
               hiddenQuestionIds={hiddenQuestionIds}
               onToggleFavorite={handleToggleFavorite}
@@ -952,7 +1026,7 @@ export default function App() {
               sessionScores={sessionScores}
               sessionRoundCount={sessionRoundCount}
               onResetSessionScores={handleResetSessionScores}
-              soundEnabled={settings.soundEnabled}
+              soundEnabled={isAudioEnabled}
               onToggleSound={handleToggleSound}
               skipCount={playerSkipCounts.get(selectedPlayer.id) || 0}
               onComplete={handleQuestionComplete}
@@ -979,6 +1053,8 @@ export default function App() {
             onUpdateSettings={saveSettings}
             onBack={() => navigateToScreen('mode')}
             onResetStats={handleResetStats}
+            onResetSeenQuestions={handleResetUsedQuestions}
+            seenQuestionsCount={usedQuestionIds.length}
             onOpenCustomQuestions={handleOpenCustomQuestions}
             onOpenThemes={handleOpenThemes}
             onOpenTutorial={handleOpenTutorial}
@@ -1084,5 +1160,6 @@ export default function App() {
       <OfflineIndicator />
     </GestureHandlerRootView>
     </ThemeProvider>
+    </LanguageProvider>
   );
 }

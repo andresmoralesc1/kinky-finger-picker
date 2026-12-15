@@ -1,131 +1,163 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Dimensions,
+  useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Achievement, UserProgress } from '../types';
-import { getRarityColor, getRarityGlow, getXpForNextLevel } from '../utils/achievements';
+import { getRarityColor, getXpForNextLevel, getLocalizedAchievement } from '../utils/achievements';
 import { soundManager } from '../utils/sounds';
 import { useTheme } from '../context/ThemeContext';
-
-const RARITY_LABELS: Record<string, string> = {
-  common: 'COMÚN',
-  rare: 'RARO',
-  epic: 'ÉPICO',
-  legendary: 'LEGENDARIO',
-};
+import { useLanguage } from '../context/LanguageContext';
+import { OpticAmbientGlow, OpticHeader, OpticMeshCard } from '../components/ui/OpticSurface';
+import { ModernIcon, ModernIconName } from '../components/ui/ModernIcon';
 
 interface Props {
   userProgress: UserProgress;
   onBack: () => void;
 }
 
-export default function AchievementsScreen({ userProgress, onBack }: Props) {
-  const { theme } = useTheme();
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+function getAchievementVectorIcon(achievement: Achievement): ModernIconName {
+  if (achievement.rarity === 'legendary') return 'crown';
+  switch (achievement.category) {
+    case 'milestone':
+      return 'target';
+    case 'specialty':
+      return 'sparkles';
+    case 'collection':
+      return 'layers';
+    case 'challenge':
+      return 'flame';
+    default:
+      return 'award';
+  }
+}
 
-  const categories = [
-    { id: 'all', name: 'Todos', emoji: '🏆' },
-    { id: 'milestone', name: 'Hitos', emoji: '🎯' },
-    { id: 'specialty', name: 'Especiales', emoji: '⭐' },
-    { id: 'collection', name: 'Colección', emoji: '📦' },
-    { id: 'challenge', name: 'Desafíos', emoji: '⚔️' },
+export default function AchievementsScreen({ userProgress, onBack }: Props) {
+  const { width } = useWindowDimensions();
+  const { theme } = useTheme();
+  const { lang, tr } = useLanguage();
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const isTwoCol = width >= 760;
+
+  const rarityLabels: Record<string, string> = {
+    common: tr('COMÚN', 'COMMON'),
+    rare: tr('RARO', 'RARE'),
+    epic: tr('ÉPICO', 'EPIC'),
+    legendary: tr('LEGENDARIO', 'LEGENDARY'),
+  };
+
+  const categories: Array<{ id: string; name: string; icon: ModernIconName }> = [
+    { id: 'all', name: tr('Todos', 'All'), icon: 'trophy' },
+    { id: 'milestone', name: tr('Hitos', 'Milestones'), icon: 'target' },
+    { id: 'specialty', name: tr('Especiales', 'Special'), icon: 'star' },
+    { id: 'collection', name: tr('Colección', 'Collection'), icon: 'layers' },
+    { id: 'challenge', name: tr('Desafíos', 'Challenges'), icon: 'flame' },
   ];
 
   const filteredAchievements = userProgress.achievements.filter(
-    achievement => selectedCategory === 'all' || achievement.category === selectedCategory
+    (achievement) => selectedCategory === 'all' || achievement.category === selectedCategory
   );
 
-  const unlockedCount = userProgress.achievements.filter(a => a.unlocked).length;
+  const unlockedCount = userProgress.achievements.filter((a) => a.unlocked).length;
   const totalCount = userProgress.achievements.length;
   const nextLevelXp = getXpForNextLevel(userProgress.level);
   const currentLevelXp = userProgress.level > 1 ? getXpForNextLevel(userProgress.level - 1) : 0;
-  const xpProgress = ((userProgress.xp - currentLevelXp) / (nextLevelXp - currentLevelXp)) * 100;
+  const xpProgress = Math.max(
+    0,
+    Math.min(
+      ((userProgress.xp - currentLevelXp) / Math.max(1, nextLevelXp - currentLevelXp)) * 100,
+      100
+    )
+  );
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      {/* Header */}
-      <LinearGradient
-        colors={theme.colors.gradients.primary}
-        style={styles.header}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-      >
-        <TouchableOpacity style={styles.backButton} onPress={onBack}>
-          <Text style={styles.backButtonText}>← Volver</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.headerTitle}>Logros</Text>
-
-        <View style={styles.headerStats}>
-          <Text style={styles.headerStatsText}>
+    <View style={styles.container}>
+      <OpticAmbientGlow color={theme.colors.primary} intensity={0.2} />
+      <OpticHeader
+        title={tr('Logros', 'Achievements')}
+        backLabel={tr('Volver', 'Back')}
+        onBack={onBack}
+        rightSlot={
+          <Text style={[styles.headerCount, { color: theme.colors.primary }]}>
             {unlockedCount}/{totalCount}
           </Text>
-        </View>
-      </LinearGradient>
+        }
+      />
 
-      {/* Level & XP Section */}
-      <View style={[styles.levelSection, { backgroundColor: theme.colors.cardBackground }]}>
-        <View style={styles.innerContainer}>
+      {/* Luminous Level & XP Card */}
+      <View style={styles.levelSection}>
+        <OpticMeshCard
+          tone="violet"
+          luminous
+          style={styles.innerContainer}
+          contentStyle={styles.levelCardInner}
+        >
           <View style={styles.levelInfo}>
-            <Text style={styles.levelLabel}>Nivel {userProgress.level}</Text>
+            <View style={styles.levelTitleRow}>
+              <ModernIcon name="award" size={18} color="#A78BFA" strokeWidth={2} />
+              <Text style={styles.levelLabel}>
+                {tr(`Nivel ${userProgress.level}`, `Level ${userProgress.level}`)}
+              </Text>
+            </View>
             <Text style={styles.xpText}>
               {userProgress.xp} / {nextLevelXp} XP
             </Text>
           </View>
-
-          {/* XP Progress Bar */}
           <View style={styles.xpBarContainer}>
             <View
               style={[
                 styles.xpBarFill,
-                { width: `${Math.min(xpProgress, 100)}%`, backgroundColor: theme.colors.primary },
+                { width: `${xpProgress}%`, backgroundColor: theme.colors.primary },
               ]}
             />
           </View>
-        </View>
+        </OpticMeshCard>
       </View>
 
       {/* Category Filters */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={[styles.categoryFilters, { backgroundColor: theme.colors.background }]}
-        contentContainerStyle={styles.categoryFiltersContent}
-      >
-        {categories.map(category => (
-          <TouchableOpacity
-            key={category.id}
-            style={[
-              styles.categoryButton,
-              { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor },
-              selectedCategory === category.id && {
-                backgroundColor: theme.colors.primary,
-                borderColor: theme.colors.primary,
-              },
-            ]}
-            onPress={() => {
-              setSelectedCategory(category.id);
-              soundManager.playSound('tap');
-            }}
-          >
-            <Text style={styles.categoryEmoji}>{category.emoji}</Text>
-            <Text
-              style={[
-                styles.categoryText,
-                selectedCategory === category.id && styles.categoryTextActive,
-              ]}
-            >
-              {category.name}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      <View style={styles.filtersOuter}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.categoryFilters}
+          contentContainerStyle={styles.categoryFiltersContent}
+        >
+          {categories.map((category) => {
+            const active = selectedCategory === category.id;
+            return (
+              <TouchableOpacity
+                key={category.id}
+                style={[
+                  styles.categoryButton,
+                  active && {
+                    backgroundColor: theme.colors.primary,
+                    borderColor: theme.colors.primary,
+                  },
+                ]}
+                onPress={() => {
+                  setSelectedCategory(category.id);
+                  soundManager.playSound('tap');
+                }}
+                activeOpacity={0.8}
+              >
+                <ModernIcon
+                  name={category.icon}
+                  size={14}
+                  color={active ? '#FFFFFF' : '#A1A1AA'}
+                  strokeWidth={2}
+                />
+                <Text style={[styles.categoryText, active && styles.categoryTextActive]}>
+                  {category.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {/* Achievements Grid */}
       <ScrollView
@@ -133,15 +165,33 @@ export default function AchievementsScreen({ userProgress, onBack }: Props) {
         contentContainerStyle={styles.scrollBodyCenter}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.achievementsGrid}>
-          {filteredAchievements.map(achievement => (
-            <AchievementCard key={achievement.id} achievement={achievement} />
-          ))}
+        <View style={[styles.achievementsGrid, !isTwoCol && styles.achievementsGridSingle]}>
+          {filteredAchievements.map((achievement) => {
+            const localized = getLocalizedAchievement(achievement, lang);
+            return (
+              <View
+                key={achievement.id}
+                style={[styles.cardSlot, !isTwoCol && styles.cardSlotFull]}
+              >
+                <AchievementCard
+                  achievement={{
+                    ...achievement,
+                    title: localized.title,
+                    description: localized.description,
+                  }}
+                  rarityLabel={rarityLabels[achievement.rarity] || achievement.rarity.toUpperCase()}
+                  primaryColor={theme.colors.primary}
+                />
+              </View>
+            );
+          })}
         </View>
 
         {filteredAchievements.length === 0 && (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyStateText}>No hay logros en esta categoría todavía</Text>
+            <Text style={styles.emptyStateText}>
+              {tr('No hay logros en esta categoría todavía', 'No achievements in this category yet')}
+            </Text>
           </View>
         )}
       </ScrollView>
@@ -149,39 +199,37 @@ export default function AchievementsScreen({ userProgress, onBack }: Props) {
   );
 }
 
-interface AchievementCardProps {
+function AchievementCard({
+  achievement,
+  rarityLabel,
+  primaryColor,
+}: {
   achievement: Achievement;
-}
-
-function AchievementCard({ achievement }: AchievementCardProps) {
+  rarityLabel: string;
+  primaryColor: string;
+}) {
   const rarityColor = getRarityColor(achievement.rarity);
   const progressPercent = Math.min((achievement.progress / achievement.requirement) * 100, 100);
+  const iconName = getAchievementVectorIcon(achievement);
 
   return (
-    <View
-      style={[
-        styles.achievementCard,
-        !achievement.unlocked && styles.achievementCardLocked,
-        achievement.unlocked && { borderColor: rarityColor },
-      ]}
+    <OpticMeshCard
+      tone="obsidian"
+      accentGlow={achievement.unlocked ? rarityColor : undefined}
+      luminous={achievement.unlocked}
+      borderColor={achievement.unlocked ? rarityColor : 'rgba(255,255,255,0.09)'}
+      style={!achievement.unlocked ? styles.achievementCardLocked : undefined}
+      contentStyle={styles.achievementCardInner}
     >
-      {achievement.unlocked && (
-        <View style={[styles.rarityGlow, { backgroundColor: getRarityGlow(achievement.rarity) }]} />
-      )}
-
-      {/* Icon */}
-      <View style={styles.achievementIcon}>
-        <Text
-          style={[
-            styles.achievementEmoji,
-            !achievement.unlocked && styles.achievementEmojiLocked,
-          ]}
-        >
-          {achievement.icon}
-        </Text>
+      <View style={styles.achievementIconSlot}>
+        <ModernIcon
+          name={achievement.unlocked ? iconName : 'lock'}
+          size={24}
+          color={achievement.unlocked ? rarityColor : '#52525B'}
+          strokeWidth={1.85}
+        />
       </View>
 
-      {/* Info */}
       <View style={styles.achievementInfo}>
         <Text
           style={[
@@ -201,80 +249,57 @@ function AchievementCard({ achievement }: AchievementCardProps) {
           {achievement.description}
         </Text>
 
-        {/* Progress Bar */}
-        {!achievement.unlocked && (
+        {!achievement.unlocked ? (
           <View style={styles.progressContainer}>
             <View style={styles.progressBar}>
-              <View style={[styles.progressBarFill, { width: `${progressPercent}%` }]} />
+              <View
+                style={[
+                  styles.progressBarFill,
+                  { width: `${progressPercent}%`, backgroundColor: primaryColor },
+                ]}
+              />
             </View>
             <Text style={styles.progressText}>
               {achievement.progress}/{achievement.requirement}
             </Text>
           </View>
-        )}
-
-        {/* Unlocked Badge */}
-        {achievement.unlocked && (
+        ) : (
           <View style={styles.unlockedBadge}>
-            <Text style={styles.unlockedText}>+{achievement.xpReward} XP</Text>
-            <Text style={[styles.rarityText, { color: rarityColor }]}>
-              {RARITY_LABELS[achievement.rarity] || achievement.rarity.toUpperCase()}
+            <Text style={[styles.unlockedText, { color: primaryColor }]}>
+              +{achievement.xpReward} XP
             </Text>
+            <Text style={[styles.rarityText, { color: rarityColor }]}>{rarityLabel}</Text>
           </View>
         )}
       </View>
-    </View>
+    </OpticMeshCard>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: '#000000',
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 50,
-    paddingBottom: 20,
-    paddingHorizontal: 20,
-  },
-  backButton: {
-    padding: 8,
-  },
-  backButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  headerStats: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 15,
-  },
-  headerStatsText: {
-    color: '#fff',
+  headerCount: {
     fontSize: 14,
-    fontWeight: 'bold',
+    fontWeight: '800',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   levelSection: {
-    padding: 18,
-    backgroundColor: '#111',
+    paddingTop: 14,
+    paddingBottom: 6,
+    paddingHorizontal: 20,
     alignItems: 'center',
   },
   innerContainer: {
     width: '100%',
-    maxWidth: 820,
+    maxWidth: 980,
   },
-  scrollBodyCenter: {
-    alignItems: 'center',
+  levelCardInner: {
+    paddingVertical: 15,
+    paddingHorizontal: 18,
   },
   levelInfo: {
     flexDirection: 'row',
@@ -282,170 +307,169 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
+  levelTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   levelLabel: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#fff',
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   xpText: {
-    fontSize: 14,
-    color: '#aaa',
+    fontSize: 13,
+    color: '#D4D4D8',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   xpBarContainer: {
-    height: 8,
-    backgroundColor: '#333',
-    borderRadius: 4,
+    height: 6,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 3,
     overflow: 'hidden',
   },
   xpBarFill: {
     height: '100%',
-    backgroundColor: '#E50914',
-    borderRadius: 4,
+    borderRadius: 3,
+  },
+  filtersOuter: {
+    alignItems: 'center',
   },
   categoryFilters: {
-    maxHeight: 70,
-    backgroundColor: '#0a0a0a',
+    width: '100%',
+    maxWidth: 1020,
+    maxHeight: 62,
   },
   categoryFiltersContent: {
     paddingHorizontal: 20,
-    paddingVertical: 15,
-    gap: 10,
+    paddingVertical: 12,
+    gap: 8,
   },
   categoryButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: '#1a1a1a',
-    borderRadius: 20,
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#333',
-    marginRight: 10,
-  },
-  categoryButtonActive: {
-    backgroundColor: '#E50914',
-    borderColor: '#E50914',
-  },
-  categoryEmoji: {
-    fontSize: 18,
-    marginRight: 6,
+    borderColor: 'rgba(255,255,255,0.09)',
   },
   categoryText: {
-    color: '#aaa',
-    fontSize: 14,
+    color: '#A1A1AA',
+    fontSize: 13,
     fontWeight: '600',
   },
   categoryTextActive: {
-    color: '#fff',
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   achievementsContainer: {
     flex: 1,
   },
+  scrollBodyCenter: {
+    alignItems: 'center',
+    paddingBottom: 52,
+  },
   achievementsGrid: {
     width: '100%',
-    maxWidth: 820,
-    padding: 20,
-    gap: 14,
-  },
-  achievementCard: {
+    maxWidth: 1020,
+    paddingHorizontal: 20,
+    paddingTop: 6,
     flexDirection: 'row',
-    backgroundColor: '#1a1a1a',
-    borderRadius: 15,
-    padding: 15,
-    borderWidth: 2,
-    borderColor: '#333',
-    marginBottom: 15,
-    position: 'relative',
-    overflow: 'hidden',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  achievementsGridSingle: {
+    flexDirection: 'column',
+  },
+  cardSlot: {
+    width: '49%',
+  },
+  cardSlotFull: {
+    width: '100%',
+  },
+  achievementCardInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
   },
   achievementCardLocked: {
-    opacity: 0.6,
+    opacity: 0.64,
   },
-  rarityGlow: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0.1,
-  },
-  achievementIcon: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
-    backgroundColor: '#2a2a2a',
+  achievementIconSlot: {
+    width: 42,
+    height: 42,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 15,
-  },
-  achievementEmoji: {
-    fontSize: 36,
-  },
-  achievementEmojiLocked: {
-    opacity: 0.3,
+    marginRight: 14,
+    backgroundColor: 'transparent',
   },
   achievementInfo: {
     flex: 1,
     justifyContent: 'center',
   },
   achievementTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 4,
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginBottom: 3,
   },
   achievementTitleLocked: {
-    color: '#888',
+    color: '#A1A1AA',
   },
   achievementDescription: {
     fontSize: 13,
-    color: '#bbb',
+    color: '#A1A1AA',
     marginBottom: 8,
+    lineHeight: 18,
   },
   achievementDescriptionLocked: {
-    color: '#666',
+    color: '#71717A',
   },
   progressContainer: {
-    marginTop: 8,
+    marginTop: 2,
   },
   progressBar: {
     height: 4,
-    backgroundColor: '#333',
+    backgroundColor: 'rgba(255,255,255,0.09)',
     borderRadius: 2,
     overflow: 'hidden',
     marginBottom: 4,
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: '#E50914',
   },
   progressText: {
     fontSize: 11,
-    color: '#888',
+    color: '#71717A',
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   unlockedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginTop: 4,
+    marginTop: 2,
   },
   unlockedText: {
     fontSize: 12,
-    color: '#E50914',
-    fontWeight: '600',
+    fontWeight: '700',
   },
   rarityText: {
     fontSize: 11,
-    fontWeight: 'bold',
+    fontWeight: '800',
+    letterSpacing: 0.8,
   },
   emptyState: {
     padding: 40,
     alignItems: 'center',
   },
   emptyStateText: {
-    color: '#666',
-    fontSize: 16,
+    color: '#71717A',
+    fontSize: 15,
     textAlign: 'center',
   },
 });

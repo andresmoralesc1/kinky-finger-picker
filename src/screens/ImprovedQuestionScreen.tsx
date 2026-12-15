@@ -1,37 +1,28 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Animated, Modal, ScrollView } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Animated,
+  Modal,
+  ScrollView,
+  useWindowDimensions,
+  Platform,
+} from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Player, IntensityLevel, Question, QuestionCategory, Settings, GameMode, GroupInteractionContext, SessionScoreEntry } from '../types';
-import { getRandomQuestion, formatQuestionForPair, formatQuestionForGroup } from '../data/questions';
+import { getRandomQuestion, formatQuestionForPair, formatQuestionForGroup, getLocalizedQuestionText } from '../data/questions';
 import ConfettiEffect from '../components/ConfettiEffect';
 import { soundManager } from '../utils/sounds';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 import AccessibleTouchable from '../components/AccessibleTouchable';
 import { SwipeGesture } from '../components/SwipeGesture';
 import ShareCard from '../components/ShareCard';
 import PartyScoreboardModal from '../components/PartyScoreboardModal';
-
-const LEVEL_LABELS: Record<IntensityLevel, string> = {
-  love: 'Enamorarse',
-  mild: 'Suave',
-  spicy: 'Picante',
-  extreme: 'Extremo',
-};
-
-const DEPTH_BLOCK_LABELS: Record<1 | 2 | 3, string> = {
-  1: 'Bloque I · Hielo emocional',
-  2: 'Bloque II · Confianza',
-  3: 'Bloque III · Vulnerabilidad',
-};
-
-const CATEGORY_LABELS: Record<QuestionCategory, string> = {
-  classic: 'Clásico',
-  romantic: 'Romántico',
-  party: 'Fiesta',
-  nsfw: 'Picante +18',
-  custom: 'Personalizado',
-};
+import { OpticAmbientGlow, OpticMeshCard, OPTIC_TONES } from '../components/ui/OpticSurface';
+import { ModernIcon } from '../components/ui/ModernIcon';
 
 interface Props {
   player: Player;
@@ -44,6 +35,7 @@ interface Props {
   usedQuestionIds: string[];
   favoriteQuestionIds?: string[];
   hiddenQuestionIds?: string[];
+  onQuestionSeen?: (questionId: string) => void;
   onToggleFavorite?: (questionId: string) => void;
   onHideQuestion?: (questionId: string) => void;
   onShareSuccess?: () => void;
@@ -72,6 +64,7 @@ export default function ImprovedQuestionScreen({
   usedQuestionIds,
   favoriteQuestionIds = [],
   hiddenQuestionIds = [],
+  onQuestionSeen,
   onToggleFavorite,
   onHideQuestion,
   onShareSuccess,
@@ -89,12 +82,58 @@ export default function ImprovedQuestionScreen({
   canLevelDown,
 }: Props) {
   const { theme } = useTheme();
+  const { lang, tr } = useLanguage();
+  const { width: viewportWidth } = useWindowDimensions();
+  const isCompact = viewportWidth < 400;
   const isGroupRound = Boolean(groupContext && groupContext.pairs && groupContext.pairs.length > 0);
   const [showScoreboard, setShowScoreboard] = useState(false);
   const [quickToast, setQuickToast] = useState<string | null>(null);
   const [preferredType, setPreferredType] = useState<'all' | 'question' | 'dare'>('all');
   const questionShownAtRef = useRef<number>(Date.now());
   const cardSwapAnim = useRef(new Animated.Value(1)).current;
+
+  // Keep a synchronous, chronologically ordered ref of all seen question IDs
+  // so rapid rerolls, filter toggles, and level switches NEVER repeat recently shown cards.
+  const seenIdsRef = useRef<string[]>([...usedQuestionIds]);
+  const usedPunishmentsRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const merged = [...seenIdsRef.current];
+    for (const id of usedQuestionIds) {
+      if (!merged.includes(id)) {
+        merged.push(id);
+      }
+    }
+    seenIdsRef.current = merged;
+  }, [usedQuestionIds]);
+
+  const recordSeen = (id: string) => {
+    if (!id) return;
+    const filtered = seenIdsRef.current.filter((existing) => existing !== id);
+    seenIdsRef.current = [...filtered, id];
+    onQuestionSeen?.(id);
+  };
+
+  const levelLabels: Record<IntensityLevel, string> = {
+    love: tr('Enamorarse', 'Fall in Love'),
+    mild: tr('Suave', 'Mild'),
+    spicy: tr('Picante', 'Spicy'),
+    extreme: tr('Extremo', 'Extreme'),
+  };
+
+  const depthBlockLabels: Record<1 | 2 | 3, string> = {
+    1: tr('Bloque I · Hielo emocional', 'Block I · Emotional icebreaker'),
+    2: tr('Bloque II · Confianza', 'Block II · Trust & history'),
+    3: tr('Bloque III · Vulnerabilidad', 'Block III · Vulnerability'),
+  };
+
+  const categoryLabels: Record<QuestionCategory, string> = {
+    classic: tr('Clásico', 'Classic'),
+    romantic: tr('Romántico', 'Romantic'),
+    party: tr('Fiesta', 'Party'),
+    nsfw: tr('Picante +18', 'Spicy +18'),
+    custom: tr('Personalizado', 'Custom'),
+  };
 
   const [question, setQuestion] = useState(() =>
     getRandomQuestion(
@@ -108,71 +147,107 @@ export default function ImprovedQuestionScreen({
     )
   );
 
+  // Immediately record the initial card shown on mount
+  useEffect(() => {
+    recordSeen(question.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const animateCardSwap = () => {
-    cardSwapAnim.setValue(0.92);
+    cardSwapAnim.setValue(0.94);
     Animated.spring(cardSwapAnim, {
       toValue: 1,
-      tension: 90,
+      tension: 95,
       friction: 9,
       useNativeDriver: true,
     }).start();
   };
 
-  // Stable level change listener: picks a fresh question in-place when levelUp or levelDown is clicked
+  // Stable level change listener: picks a fresh unseen question when level changes in-place
   const currentLevelRef = useRef(level);
   useEffect(() => {
     if (currentLevelRef.current !== level) {
       currentLevelRef.current = level;
-      setQuestion(
-        getRandomQuestion(
-          level,
-          settings.categories,
-          [...usedQuestionIds, question.id],
-          isGroupRound,
-          groupContext?.interactionType,
-          customQuestions,
-          hiddenQuestionIds,
-          preferredType === 'all' ? undefined : preferredType
-        )
+      recordSeen(question.id);
+      const nextQ = getRandomQuestion(
+        level,
+        settings.categories,
+        seenIdsRef.current,
+        isGroupRound,
+        groupContext?.interactionType,
+        customQuestions,
+        hiddenQuestionIds,
+        preferredType === 'all' ? undefined : preferredType
       );
+      recordSeen(nextQ.id);
+      setQuestion(nextQ);
       questionShownAtRef.current = Date.now();
       setIsTimerActive(false);
       setTimeLeft(settings.timerDuration);
       animateCardSwap();
     }
-  }, [level, settings.categories, settings.timerDuration, usedQuestionIds, isGroupRound, groupContext?.interactionType, customQuestions, hiddenQuestionIds, question.id, preferredType]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [level]);
 
   const formattedQuestionText = useMemo(() => {
+    const localizedText = getLocalizedQuestionText(question, lang);
     if (groupContext && groupContext.pairs && groupContext.pairs.length > 0) {
-      return formatQuestionForGroup(question.text, groupContext);
+      return formatQuestionForGroup(localizedText, groupContext, lang);
     }
-    return formatQuestionForPair(question.text, player, targetPlayer);
-  }, [question.text, player, targetPlayer, groupContext]);
+    return formatQuestionForPair(localizedText, player, targetPlayer, lang);
+  }, [question, lang, player, targetPlayer, groupContext]);
 
   const [showConfetti, setShowConfetti] = useState(true);
   const [timeLeft, setTimeLeft] = useState(settings.timerDuration);
   const [isTimerActive, setIsTimerActive] = useState(false);
   const [showPunishmentModal, setShowPunishmentModal] = useState(false);
-  const [currentPunishment, setCurrentPunishment] = useState('');
+  const [currentPunishmentIdx, setCurrentPunishmentIdx] = useState<number>(0);
   const [showShareModal, setShowShareModal] = useState(false);
 
   // Party punishments when someone refuses a dare / challenge
-  const PUNISHMENTS = [
-    '🥃 Tomarse 1 shot de licor sin hacer caras.',
-    '🍸 Beber 2 sorbos grandes del trago de la persona enfrente.',
-    '💃 Hacer un baile sensual de 10 segundos al centro de la ronda.',
-    '🤫 Dejar que la persona a tu derecha revise las últimas 3 fotos de tu galería.',
-    '🍗 Recibir una nalgadita juguetona con consentimiento del grupo.',
-    '🎭 Confesar en voz alta tu gusto culposo más vergonzoso.',
-    '🔥 Enviar un emoji de fueguito 🔥 a la última persona con la que hablaste en WhatsApp.',
-    '🍹 Servir y preparar la siguiente ronda de tragos para todos.',
-    '💋 Dejar que el grupo decida quién te da un beso en la mejilla o cuello.',
-    '🏋️‍♂️ Hacer 10 sentadillas o flexiones de forma seductora.',
-  ];
+  const PUNISHMENTS = lang === 'en'
+    ? [
+        '🥃 Take 1 shot without making a face.',
+        '🍸 Take 2 big sips from the drink of the person across from you.',
+        '💃 Do a playful 10-second sensual dance in the center.',
+        '🤫 Let the person on your right see the last 3 photos in your camera roll.',
+        '🍗 Receive a playful spank with full group consent.',
+        '🎭 Confess your most embarrassing guilty pleasure out loud.',
+        '🔥 Send a fire emoji 🔥 to the last person you texted.',
+        '🍹 Pour and serve the next round of drinks for everyone.',
+        '💋 Let the group decide who gives you a kiss on the cheek or neck.',
+        '🏋️‍♂️ Do 10 squats or push-ups as seductively as you can.',
+      ]
+    : [
+        '🥃 Tomarse 1 shot de licor sin hacer caras.',
+        '🍸 Beber 2 sorbos grandes del trago de la persona enfrente.',
+        '💃 Hacer un baile sensual de 10 segundos al centro de la ronda.',
+        '🤫 Dejar que la persona a tu derecha revise las últimas 3 fotos de tu galería.',
+        '🍗 Recibir una nalgadita juguetona con consentimiento del grupo.',
+        '🎭 Confesar en voz alta tu gusto culposo más vergonzoso.',
+        '🔥 Enviar un emoji de fueguito 🔥 a la última persona con la que hablaste en WhatsApp.',
+        '🍹 Servir y preparar la siguiente ronda de tragos para todos.',
+        '💋 Dejar que el grupo decida quién te da un beso en la mejilla o cuello.',
+        '🏋️‍♂️ Hacer 10 sentadillas o flexiones de forma seductora.',
+      ];
+
+  const pickNextPunishmentIndex = () => {
+    const total = PUNISHMENTS.length;
+    let remaining = Array.from({ length: total }, (_, idx) => idx).filter(
+      (idx) => !usedPunishmentsRef.current.includes(idx)
+    );
+    if (remaining.length === 0) {
+      const lastUsed = usedPunishmentsRef.current[usedPunishmentsRef.current.length - 1];
+      usedPunishmentsRef.current = lastUsed !== undefined ? [lastUsed] : [];
+      remaining = Array.from({ length: total }, (_, idx) => idx).filter((idx) => idx !== lastUsed);
+    }
+    const chosen = remaining[Math.floor(Math.random() * remaining.length)] ?? 0;
+    usedPunishmentsRef.current = [...usedPunishmentsRef.current, chosen];
+    return chosen;
+  };
 
   const handleOpenPunishment = () => {
-    const randomPunishment = PUNISHMENTS[Math.floor(Math.random() * PUNISHMENTS.length)];
-    setCurrentPunishment(randomPunishment);
+    setCurrentPunishmentIdx(pickNextPunishmentIndex());
     setShowPunishmentModal(true);
     soundManager.playSound('shot');
     if (settings.hapticEnabled) {
@@ -180,7 +255,7 @@ export default function ImprovedQuestionScreen({
     }
   };
 
-  const scaleAnim = useRef(new Animated.Value(0)).current;
+  const scaleAnim = useRef(new Animated.Value(0.92)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const timerAnim = useRef(new Animated.Value(1)).current;
 
@@ -193,20 +268,20 @@ export default function ImprovedQuestionScreen({
     Animated.parallel([
       Animated.spring(scaleAnim, {
         toValue: 1,
-        tension: 50,
-        friction: 7,
+        tension: 60,
+        friction: 8,
         useNativeDriver: true,
       }),
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 500,
+        duration: 360,
         useNativeDriver: true,
       }),
     ]).start();
 
-    // Hide confetti after 2 seconds
-    const confettiTimer = setTimeout(() => setShowConfetti(false), 2000);
+    const confettiTimer = setTimeout(() => setShowConfetti(false), 1800);
     return () => clearTimeout(confettiTimer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -224,11 +299,10 @@ export default function ImprovedQuestionScreen({
           return 0;
         }
 
-        // Pulse animation when time is running low
         if (prev <= 10) {
           Animated.sequence([
             Animated.timing(timerAnim, {
-              toValue: 1.2,
+              toValue: 1.15,
               duration: 100,
               useNativeDriver: true,
             }),
@@ -250,6 +324,7 @@ export default function ImprovedQuestionScreen({
     }, 1000);
 
     return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isTimerActive]);
 
   const handleToggleTimer = () => {
@@ -257,7 +332,7 @@ export default function ImprovedQuestionScreen({
       setTimeLeft(settings.timerDuration);
       setIsTimerActive(true);
     } else {
-      setIsTimerActive(prev => !prev);
+      setIsTimerActive((prev) => !prev);
     }
     soundManager.playSound('tap');
   };
@@ -271,22 +346,24 @@ export default function ImprovedQuestionScreen({
   const showTempToast = (msg: string) => {
     setQuickToast(msg);
     setTimeout(() => {
-      setQuickToast(prev => (prev === msg ? null : prev));
+      setQuickToast((prev) => (prev === msg ? null : prev));
     }, 2200);
   };
 
   const handleRerollQuestion = (overrideType?: 'all' | 'question' | 'dare') => {
     const activeType = overrideType ?? preferredType;
+    recordSeen(question.id);
     const nextQ = getRandomQuestion(
       level,
       settings.categories,
-      [...usedQuestionIds, question.id],
+      seenIdsRef.current,
       isGroupRound,
       groupContext?.interactionType,
       customQuestions,
       hiddenQuestionIds,
       activeType === 'all' ? undefined : activeType
     );
+    recordSeen(nextQ.id);
     setQuestion(nextQ);
     questionShownAtRef.current = Date.now();
     setIsTimerActive(false);
@@ -306,37 +383,46 @@ export default function ImprovedQuestionScreen({
     const alreadyFav = favoriteQuestionIds.includes(question.id);
     onToggleFavorite(question.id);
     soundManager.playSound('tap');
-    showTempToast(alreadyFav ? 'Quitado de favoritos' : '⭐ Guardado en favoritos');
+    showTempToast(
+      alreadyFav
+        ? tr('Quitado de favoritos', 'Removed from favorites')
+        : tr('⭐ Guardado en favoritos', '⭐ Saved to favorites')
+    );
   };
 
   const handleHidePress = () => {
     if (!onHideQuestion) return;
     const nextHidden = [...hiddenQuestionIds, question.id];
+    recordSeen(question.id);
     onHideQuestion(question.id);
     const nextQ = getRandomQuestion(
       level,
       settings.categories,
-      [...usedQuestionIds, question.id],
+      seenIdsRef.current,
       isGroupRound,
       groupContext?.interactionType,
       customQuestions,
-      nextHidden
+      nextHidden,
+      preferredType === 'all' ? undefined : preferredType
     );
+    recordSeen(nextQ.id);
     setQuestion(nextQ);
+    questionShownAtRef.current = Date.now();
     setIsTimerActive(false);
     setTimeLeft(settings.timerDuration);
+    animateCardSwap();
     soundManager.playSound('skip');
-    showTempToast('🚫 Reto ocultado del mazo');
+    showTempToast(tr('🚫 Reto ocultado del mazo', '🚫 Card hidden from deck'));
   };
 
   const isFavorite = favoriteQuestionIds.includes(question.id);
 
   const getElapsedSeconds = () => {
-    const secs = Math.max(1, Math.round((Date.now() - questionShownAtRef.current) / 1000));
-    return secs;
+    return Math.max(1, Math.round((Date.now() - questionShownAtRef.current) / 1000));
   };
 
   const handleComplete = () => {
+    recordSeen(question.id);
     soundManager.playSound('complete');
     onComplete(question.id, question.category, false, getElapsedSeconds());
   };
@@ -348,16 +434,36 @@ export default function ImprovedQuestionScreen({
       }
       return;
     }
+    recordSeen(question.id);
     soundManager.playSound('skip');
     onSkip(question.id);
   };
 
-  const getLevelColor = (): readonly [string, string] => {
+  // True-black OLED canvas with only an ultra-subtle top vignette that fades immediately to pure #000000
+  const getOledTopVignette = (): readonly [string, string, string] => {
     switch (level) {
-      case 'love': return ['#2B0B21', '#140614'];
-      case 'mild': return ['#0B1B14', '#16080D'];
-      case 'spicy': return ['#2A0608', '#4A080C'];
-      case 'extreme': return ['#3A0004', '#150002'];
+      case 'love': return ['#14050E', '#000000', '#000000'];
+      case 'mild': return ['#04110B', '#000000', '#000000'];
+      case 'spicy': return ['#150406', '#000000', '#000000'];
+      case 'extreme': return ['#1C0204', '#000000', '#000000'];
+    }
+  };
+
+  const getLevelAccent = () => {
+    switch (level) {
+      case 'love': return '#F472B6';
+      case 'mild': return '#34D399';
+      case 'spicy': return '#FB7185';
+      case 'extreme': return theme.colors.primary;
+    }
+  };
+
+  const getLevelBorderTint = () => {
+    switch (level) {
+      case 'love': return 'rgba(244, 114, 182, 0.34)';
+      case 'mild': return 'rgba(52, 211, 153, 0.28)';
+      case 'spicy': return 'rgba(251, 113, 133, 0.32)';
+      case 'extreme': return 'rgba(229, 9, 20, 0.42)';
     }
   };
 
@@ -377,10 +483,48 @@ export default function ImprovedQuestionScreen({
   };
 
   const canSkip = skipCount < settings.skipLimit;
+  const levelAccent = getLevelAccent();
+  const timerProgress = settings.timerDuration > 0 ? Math.max(0, Math.min(1, timeLeft / settings.timerDuration)) : 0;
 
-  const handleSwipeComplete = () => onComplete(question.id, question.category, false, getElapsedSeconds());
+  // Web desktop keyboard shortcuts for snappy party control
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    if (showPunishmentModal || showScoreboard || showShareModal) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleComplete();
+      } else if (e.key === 'ArrowLeft' && canSkip) {
+        e.preventDefault();
+        handleSkip();
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        handleRerollQuestion();
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        handleToggleTimer();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showPunishmentModal, showScoreboard, showShareModal, canSkip, question.id, timeLeft, isTimerActive]);
+
+  const handleSwipeComplete = () => handleComplete();
   const handleSwipeSkip = () => {
     if (canSkip) handleSkip();
+  };
+
+  const renderDotGlyph = (p: Player, fallback: string) => {
+    if (p.id >= 1001 && p.id <= 1010) {
+      return p.id === 1010 ? '0' : `${p.id - 1000}`;
+    }
+    return p.gender === 'female' ? '♀' : p.gender === 'male' ? '♂' : fallback;
   };
 
   return (
@@ -390,541 +534,568 @@ export default function ImprovedQuestionScreen({
       enableRightSwipe={true}
       enableLeftSwipe={canSkip}
     >
-      <LinearGradient
-        colors={getLevelColor()}
-        style={styles.container}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-      >
-        {showConfetti && <ConfettiEffect colors={[player.color, '#fff', '#FFD700']} />}
+      <View style={styles.container}>
+        <OpticAmbientGlow color={OPTIC_TONES[level].glow} intensity={0.24} showBottom={true} />
+        {showConfetti && <ConfettiEffect colors={[player.color, '#FFFFFF', levelAccent]} />}
 
         <ScrollView
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-        <Animated.View
-          style={[
-            styles.content,
-            {
-              opacity: fadeAnim,
-              transform: [{ scale: scaleAnim }],
-            },
-          ]}
-        >
-        {/* Top Utility Row: Sound, Scoreboard, Favorite, Hide */}
-        <View style={styles.topUtilityBar}>
-          <View style={styles.topUtilityLeft}>
-            {onToggleSound && (
-              <TouchableOpacity
-                style={styles.utilityChip}
-                onPress={onToggleSound}
-                accessibilityRole="button"
-                accessibilityLabel={soundEnabled ? 'Silenciar audio' : 'Activar audio'}
-              >
-                <Text style={styles.utilityChipText}>{soundEnabled ? '🔊' : '🔇'}</Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              style={styles.utilityChip}
-              onPress={() => setShowScoreboard(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Ver marcador en vivo"
-            >
-              <Text style={styles.utilityChipText}>🏆{sessionRoundCount > 0 ? ` ${sessionRoundCount}` : ''}</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.topUtilityRight}>
-            {onToggleFavorite && (
-              <TouchableOpacity
-                style={[styles.utilityChip, isFavorite && styles.utilityChipFav]}
-                onPress={handleFavoritePress}
-                accessibilityRole="button"
-                accessibilityLabel={isFavorite ? 'Quitar de favoritos' : 'Marcar como favorito'}
-              >
-                <Text style={styles.utilityChipText}>{isFavorite ? '⭐ Favorito' : '☆ Favorito'}</Text>
-              </TouchableOpacity>
-            )}
-            {onHideQuestion && (
-              <TouchableOpacity
-                style={styles.utilityChip}
-                onPress={handleHidePress}
-                accessibilityRole="button"
-                accessibilityLabel="Ocultar este reto"
-              >
-                <Text style={styles.utilityChipText}>🚫 Ocultar</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
-
-        {quickToast && (
-          <View style={styles.quickToastBanner}>
-            <Text style={styles.quickToastText}>{quickToast}</Text>
-          </View>
-        )}
-
-        {/* Winner indicator / Interactive Pair indicator / Group indicator */}
-        <View style={styles.winnerSection}>
-          {isGroupRound && groupContext ? (
-            <View style={styles.groupContainer}>
-              <View style={styles.groupBanner}>
-                <Text style={styles.groupBannerText}>
-                  {groupContext.title || (groupContext.totalPlayers === 4
-                    ? '🔥 DUELO DE PAREJAS (2vs2)'
-                    : `🔥 DINÁMICA GRUPAL (${groupContext.totalPlayers} JUGADORES)`)}
-                </Text>
+          <Animated.View
+            style={[
+              styles.content,
+              {
+                opacity: fadeAnim,
+                transform: [{ scale: scaleAnim }],
+              },
+            ]}
+          >
+            {/* Clean Transparent Top Utility Row */}
+            <View style={styles.topUtilityBar}>
+              <View style={styles.topUtilityLeft}>
+                {onToggleSound && (
+                  <TouchableOpacity
+                    style={styles.transparentUtilityBtn}
+                    onPress={onToggleSound}
+                    accessibilityRole="button"
+                    accessibilityLabel={soundEnabled ? tr('Silenciar audio', 'Mute audio') : tr('Activar audio', 'Unmute audio')}
+                  >
+                    <ModernIcon
+                      name={soundEnabled ? 'volume-on' : 'volume-off'}
+                      size={19}
+                      color={soundEnabled ? '#E4E4E7' : '#FF4D5A'}
+                    />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={styles.transparentUtilityBtn}
+                  onPress={() => setShowScoreboard(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Ver marcador en vivo', 'View live scoreboard')}
+                >
+                  <ModernIcon
+                    name="trophy"
+                    size={18}
+                    color={sessionRoundCount > 0 ? '#FFFFFF' : '#A1A1AA'}
+                  />
+                  {sessionRoundCount > 0 && (
+                    <Text style={styles.utilityChipText}>{sessionRoundCount}</Text>
+                  )}
+                </TouchableOpacity>
               </View>
 
-              {groupContext.targetDescription ? (
-                <Text style={styles.groupSubDescription}>{groupContext.targetDescription}</Text>
-              ) : null}
-
-              {/* Mode: ALL VS ONE (3 pa 1) */}
-              {groupContext.interactionType === 'all_vs_one' ? (
-                <View style={styles.allVsOneRow}>
-                  {/* Solo player in spotlight */}
-                  <View style={styles.soloHighlightCard}>
-                    <Text style={styles.soloHighlightLabel}>👑 EN EL BLANCO</Text>
-                    <View style={[styles.groupDotLarge, { backgroundColor: (groupContext.soloPlayer || player).color }]}>
-                      <Text style={styles.groupDotNumberLarge}>
-                        {(groupContext.soloPlayer || player).id >= 1001 && (groupContext.soloPlayer || player).id <= 1010
-                          ? ((groupContext.soloPlayer || player).id === 1010 ? '0' : (groupContext.soloPlayer || player).id - 1000)
-                          : ((groupContext.soloPlayer || player).gender === 'female' ? '♀️' : (groupContext.soloPlayer || player).gender === 'male' ? '♂️' : '1')}
+              <View style={styles.topUtilityRight}>
+                {onToggleFavorite && (
+                  <TouchableOpacity
+                    style={styles.transparentUtilityBtn}
+                    onPress={handleFavoritePress}
+                    accessibilityRole="button"
+                    accessibilityLabel={isFavorite ? tr('Quitar de favoritos', 'Remove favorite') : tr('Marcar como favorito', 'Save favorite')}
+                  >
+                    <ModernIcon
+                      name={isFavorite ? 'star-filled' : 'star'}
+                      size={18}
+                      color={isFavorite ? '#FACC15' : '#A1A1AA'}
+                    />
+                    {!isCompact && (
+                      <Text style={[styles.utilityChipText, isFavorite && { color: '#FACC15' }]}>
+                        {isFavorite ? tr('Guardado', 'Saved') : tr('Guardar', 'Save')}
                       </Text>
-                    </View>
-                    <Text style={styles.soloName}>
-                      {(groupContext.soloPlayer || player).name || ((groupContext.soloPlayer || player).gender === 'female' ? 'Ella' : (groupContext.soloPlayer || player).gender === 'male' ? 'Él' : 'Elegido')}
-                    </Text>
-                  </View>
+                    )}
+                  </TouchableOpacity>
+                )}
+                {onHideQuestion && (
+                  <TouchableOpacity
+                    style={styles.transparentUtilityBtn}
+                    onPress={handleHidePress}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr('Ocultar este reto', 'Hide this card')}
+                  >
+                    <ModernIcon name="eye-off" size={18} color="#A1A1AA" />
+                    {!isCompact && (
+                      <Text style={styles.utilityChipText}>{tr('Ocultar', 'Hide')}</Text>
+                    )}
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
 
-                  <View style={styles.groupVsContainer}>
-                    <Text style={styles.groupVsText}>⚡</Text>
-                    <Text style={styles.groupVsSub}>VS</Text>
-                  </View>
+            {quickToast && (
+              <View style={styles.quickToastBanner}>
+                <Text style={styles.quickToastText}>{quickToast}</Text>
+              </View>
+            )}
 
-                  {/* The rest of the group */}
-                  <View style={styles.groupTeamCard}>
-                    <Text style={styles.groupTeamLabel}>
-                      👥 EL GRUPO ({groupContext.groupMembers?.length || groupContext.totalPlayers - 1})
-                    </Text>
-                    <View style={styles.groupTeamDots}>
-                      {(groupContext.groupMembers || [targetPlayer]).filter(Boolean).map((member, mIdx) => (
-                        <View key={member!.id || mIdx} style={[styles.groupDotSmall, { backgroundColor: member!.color }]}>
-                          <Text style={styles.groupDotNumberSmall}>
-                            {member!.id >= 1001 && member!.id <= 1010
-                              ? (member!.id === 1010 ? '0' : member!.id - 1000)
-                              : (member!.gender === 'female' ? '♀️' : member!.gender === 'male' ? '♂️' : `${mIdx + 1}`)}
+            {/* Winner / Pair / Group Spotlight */}
+            <View style={styles.winnerSection}>
+              {isGroupRound && groupContext ? (
+                <View style={styles.groupContainer}>
+                  <Text style={[styles.groupBannerText, { color: levelAccent }]}>
+                    {groupContext.title || (groupContext.totalPlayers === 4
+                      ? tr('DUELO DE PAREJAS · 2VS2', 'COUPLES DUEL · 2VS2')
+                      : tr(`DINÁMICA GRUPAL · ${groupContext.totalPlayers} JUGADORES`, `GROUP ROUND · ${groupContext.totalPlayers} PLAYERS`))}
+                  </Text>
+
+                  {groupContext.targetDescription ? (
+                    <Text style={styles.groupSubDescription}>{groupContext.targetDescription}</Text>
+                  ) : null}
+
+                  {groupContext.interactionType === 'all_vs_one' ? (
+                    <View style={styles.allVsOneRow}>
+                      <View style={styles.soloHighlightCard}>
+                        <Text style={styles.soloHighlightLabel}>{tr('EN EL BLANCO', 'SPOTLIGHT')}</Text>
+                        <View style={[styles.groupDotLarge, { backgroundColor: (groupContext.soloPlayer || player).color }]}>
+                          <Text style={styles.groupDotNumberLarge}>
+                            {renderDotGlyph(groupContext.soloPlayer || player, '1')}
                           </Text>
                         </View>
+                        <Text style={styles.soloName}>
+                          {(groupContext.soloPlayer || player).name ||
+                            ((groupContext.soloPlayer || player).gender === 'female'
+                              ? tr('Ella', 'Her')
+                              : (groupContext.soloPlayer || player).gender === 'male'
+                              ? tr('Él', 'Him')
+                              : tr('Elegido', 'Chosen'))}
+                        </Text>
+                      </View>
+
+                      <View style={styles.groupVsContainer}>
+                        <Text style={styles.groupVsSub}>VS</Text>
+                      </View>
+
+                      <View style={styles.groupTeamCard}>
+                        <Text style={styles.groupTeamLabel}>
+                          {tr(
+                            `EL GRUPO (${groupContext.groupMembers?.length || groupContext.totalPlayers - 1})`,
+                            `THE GROUP (${groupContext.groupMembers?.length || groupContext.totalPlayers - 1})`
+                          )}
+                        </Text>
+                        <View style={styles.groupTeamDots}>
+                          {(groupContext.groupMembers || [targetPlayer]).filter(Boolean).map((member, mIdx) => (
+                            <View key={member!.id || mIdx} style={[styles.groupDotSmall, { backgroundColor: member!.color }]}>
+                              <Text style={styles.groupDotNumberSmall}>
+                                {renderDotGlyph(member!, `${mIdx + 1}`)}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                        <Text style={styles.groupTeamRole}>{tr('Jueces del reto', 'Challenge judges')}</Text>
+                      </View>
+                    </View>
+                  ) : groupContext.interactionType === 'single_pair' && groupContext.pairs.length > 0 ? (
+                    <View style={styles.singlePairCenterRow}>
+                      <View style={styles.singlePairCard}>
+                        <View style={styles.pairDots}>
+                          <View style={[styles.groupDotLarge, { backgroundColor: groupContext.pairs[0].player1.color }]}>
+                            <Text style={styles.groupDotNumberLarge}>
+                              {renderDotGlyph(groupContext.pairs[0].player1, '1A')}
+                            </Text>
+                          </View>
+                          <Text style={styles.singlePairHeart}>♥</Text>
+                          <View style={[styles.groupDotLarge, { backgroundColor: groupContext.pairs[0].player2.color }]}>
+                            <Text style={styles.groupDotNumberLarge}>
+                              {renderDotGlyph(groupContext.pairs[0].player2, '1B')}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={styles.singlePairCardTitle}>
+                          {groupContext.pairs[0].player1.name && groupContext.pairs[0].player2.name
+                            ? `${groupContext.pairs[0].player1.name} ${tr('y', '&')} ${groupContext.pairs[0].player2.name}`
+                            : tr('Pareja Protagonista', 'Featured Pair')}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : groupContext.interactionType === 'cross_couples' && groupContext.pairs.length >= 2 ? (
+                    <View style={styles.crossCouplesRow}>
+                      <View style={styles.pairBox}>
+                        <Text style={styles.pairBoxTitle}>{tr('De Pareja 1', 'From Pair 1')}</Text>
+                        <View style={[styles.groupDot, { backgroundColor: groupContext.pairs[0].player1.color }]}>
+                          <Text style={styles.groupDotNumber}>{renderDotGlyph(groupContext.pairs[0].player1, '1')}</Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.groupVsContainer}>
+                        <Text style={styles.groupVsSub}>{tr('CRUCE', 'CROSS')}</Text>
+                      </View>
+
+                      <View style={styles.pairBox}>
+                        <Text style={styles.pairBoxTitle}>{tr('De Pareja 2', 'From Pair 2')}</Text>
+                        <View style={[styles.groupDot, { backgroundColor: groupContext.pairs[1].player2.color }]}>
+                          <Text style={styles.groupDotNumber}>{renderDotGlyph(groupContext.pairs[1].player2, '2')}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.pairsRow}>
+                      {groupContext.pairs.map((pair, pIdx) => (
+                        <React.Fragment key={pair.pairIndex}>
+                          <View style={styles.pairBox}>
+                            <Text style={styles.pairBoxTitle}>
+                              {tr(`Pareja ${pair.pairIndex}`, `Pair ${pair.pairIndex}`)}
+                            </Text>
+                            <View style={styles.pairDots}>
+                              <View style={[styles.groupDot, { backgroundColor: pair.player1.color }]}>
+                                <Text style={styles.groupDotNumber}>
+                                  {renderDotGlyph(pair.player1, `${pair.pairIndex}A`)}
+                                </Text>
+                              </View>
+                              <Text style={styles.pairPlus}>+</Text>
+                              <View style={[styles.groupDot, { backgroundColor: pair.player2.color }]}>
+                                <Text style={styles.groupDotNumber}>
+                                  {renderDotGlyph(pair.player2, `${pair.pairIndex}B`)}
+                                </Text>
+                              </View>
+                            </View>
+                          </View>
+                          {pIdx < groupContext.pairs.length - 1 && (
+                            <View style={styles.groupVsContainer}>
+                              <Text style={styles.groupVsSub}>VS</Text>
+                            </View>
+                          )}
+                        </React.Fragment>
                       ))}
                     </View>
-                    <Text style={styles.groupTeamRole}>Jueces del Reto</Text>
-                  </View>
+                  )}
                 </View>
-              ) : groupContext.interactionType === 'single_pair' && groupContext.pairs.length > 0 ? (
-                /* Mode: SINGLE PAIR PROTAGONIST */
-                <View style={styles.singlePairCenterRow}>
-                  <View style={styles.singlePairCard}>
-                    <View style={styles.pairDots}>
-                      <View style={[styles.groupDotLarge, { backgroundColor: groupContext.pairs[0].player1.color }]}>
-                        <Text style={styles.groupDotNumberLarge}>
-                          {groupContext.pairs[0].player1.id >= 1001 && groupContext.pairs[0].player1.id <= 1010
-                            ? (groupContext.pairs[0].player1.id === 1010 ? '0' : groupContext.pairs[0].player1.id - 1000)
-                            : (groupContext.pairs[0].player1.gender === 'female' ? '♀️' : groupContext.pairs[0].player1.gender === 'male' ? '♂️' : '1A')}
-                        </Text>
-                      </View>
-                      <Text style={styles.singlePairHeart}>❤️</Text>
-                      <View style={[styles.groupDotLarge, { backgroundColor: groupContext.pairs[0].player2.color }]}>
-                        <Text style={styles.groupDotNumberLarge}>
-                          {groupContext.pairs[0].player2.id >= 1001 && groupContext.pairs[0].player2.id <= 1010
-                            ? (groupContext.pairs[0].player2.id === 1010 ? '0' : groupContext.pairs[0].player2.id - 1000)
-                            : (groupContext.pairs[0].player2.gender === 'female' ? '♀️' : groupContext.pairs[0].player2.gender === 'male' ? '♂️' : '1B')}
-                        </Text>
-                      </View>
+              ) : targetPlayer ? (
+                <View style={styles.pairHeaderContainer}>
+                  <View style={styles.pairPlayerCard}>
+                    <View style={[styles.winnerDot, { backgroundColor: player.color }]}>
+                      <Text style={styles.pairDotNumber}>{renderDotGlyph(player, '1')}</Text>
                     </View>
-                    <Text style={styles.singlePairCardTitle}>
-                      {groupContext.pairs[0].player1.name && groupContext.pairs[0].player2.name
-                        ? `${groupContext.pairs[0].player1.name} y ${groupContext.pairs[0].player2.name}`
-                        : 'Pareja Protagonista'}
+                    <Text style={styles.pairRoleTitle}>
+                      {player.name || (player.gender === 'female' ? tr('Ella', 'Her') : player.gender === 'male' ? tr('Él', 'Him') : tr('Jugador 1', 'Player 1'))}
+                    </Text>
+                    <Text style={styles.pairRoleSubtext}>
+                      {question.type === 'dare' ? tr('Realiza', 'Performs') : tr('Pregunta', 'Asks')}
                     </Text>
                   </View>
-                </View>
-              ) : groupContext.interactionType === 'cross_couples' && groupContext.pairs.length >= 2 ? (
-                /* Mode: CROSS COUPLES */
-                <View style={styles.crossCouplesRow}>
-                  <View style={styles.pairBox}>
-                    <Text style={styles.pairBoxTitle}>De Pareja 1</Text>
-                    <View style={[styles.groupDot, { backgroundColor: groupContext.pairs[0].player1.color }]}>
-                      <Text style={styles.groupDotNumber}>
-                        {groupContext.pairs[0].player1.id >= 1001 && groupContext.pairs[0].player1.id <= 1010
-                          ? (groupContext.pairs[0].player1.id === 1010 ? '0' : groupContext.pairs[0].player1.id - 1000)
-                          : (groupContext.pairs[0].player1.gender === 'female' ? '♀️' : groupContext.pairs[0].player1.gender === 'male' ? '♂️' : '1')}
-                      </Text>
-                    </View>
+
+                  <View style={styles.pairArrowContainer}>
+                    <Text style={styles.pairArrow}>→</Text>
+                    <Text style={styles.pairArrowLabel}>{tr('hacia', 'to')}</Text>
                   </View>
 
-                  <View style={styles.groupVsContainer}>
-                    <Text style={styles.groupVsText}>🔀</Text>
-                    <Text style={styles.groupVsSub}>CRUCE</Text>
-                  </View>
-
-                  <View style={styles.pairBox}>
-                    <Text style={styles.pairBoxTitle}>De Pareja 2</Text>
-                    <View style={[styles.groupDot, { backgroundColor: groupContext.pairs[1].player2.color }]}>
-                      <Text style={styles.groupDotNumber}>
-                        {groupContext.pairs[1].player2.id >= 1001 && groupContext.pairs[1].player2.id <= 1010
-                          ? (groupContext.pairs[1].player2.id === 1010 ? '0' : groupContext.pairs[1].player2.id - 1000)
-                          : (groupContext.pairs[1].player2.gender === 'female' ? '♀️' : groupContext.pairs[1].player2.gender === 'male' ? '♂️' : '2')}
-                      </Text>
+                  <View style={styles.pairPlayerCard}>
+                    <View style={[styles.winnerDot, { backgroundColor: targetPlayer.color }]}>
+                      <Text style={styles.pairDotNumber}>{renderDotGlyph(targetPlayer, '2')}</Text>
                     </View>
+                    <Text style={styles.pairRoleTitle}>
+                      {targetPlayer.name || (targetPlayer.gender === 'female' ? tr('Ella', 'Her') : targetPlayer.gender === 'male' ? tr('Él', 'Him') : tr('Jugador 2', 'Player 2'))}
+                    </Text>
+                    <Text style={styles.pairRoleSubtext}>
+                      {question.type === 'dare' ? tr('Recibe', 'Receives') : tr('Responde', 'Answers')}
+                    </Text>
                   </View>
                 </View>
               ) : (
-                /* Mode: COUPLES (Standard Duelo) */
-                <View style={styles.pairsRow}>
-                  {groupContext.pairs.map((pair, pIdx) => (
-                    <React.Fragment key={pair.pairIndex}>
-                      <View style={styles.pairBox}>
-                        <Text style={styles.pairBoxTitle}>Pareja {pair.pairIndex}</Text>
-                        <View style={styles.pairDots}>
-                          {/* Player 1 */}
-                          <View style={[styles.groupDot, { backgroundColor: pair.player1.color }]}>
-                            <Text style={styles.groupDotNumber}>
-                              {pair.player1.id >= 1001 && pair.player1.id <= 1010
-                                ? (pair.player1.id === 1010 ? '0' : pair.player1.id - 1000)
-                                : (pair.player1.gender === 'female' ? '♀️' : pair.player1.gender === 'male' ? '♂️' : `${pair.pairIndex}A`)}
-                            </Text>
-                          </View>
-                          <Text style={styles.pairPlus}>+</Text>
-                          {/* Player 2 */}
-                          <View style={[styles.groupDot, { backgroundColor: pair.player2.color }]}>
-                            <Text style={styles.groupDotNumber}>
-                              {pair.player2.id >= 1001 && pair.player2.id <= 1010
-                                ? (pair.player2.id === 1010 ? '0' : pair.player2.id - 1000)
-                                : (pair.player2.gender === 'female' ? '♀️' : pair.player2.gender === 'male' ? '♂️' : `${pair.pairIndex}B`)}
-                            </Text>
-                          </View>
-                        </View>
-                      </View>
-                      {pIdx < groupContext.pairs.length - 1 && (
-                        <View style={styles.groupVsContainer}>
-                          <Text style={styles.groupVsText}>⚔️</Text>
-                          <Text style={styles.groupVsSub}>VS</Text>
-                        </View>
-                      )}
-                    </React.Fragment>
-                  ))}
+                <View style={styles.soloWinnerRow}>
+                  <View style={[styles.winnerDot, { backgroundColor: player.color }]}>
+                    <View style={styles.winnerDotInner} />
+                  </View>
+                  <Text style={styles.winnerLabel}>
+                    {player.name || tr('Jugador Seleccionado', 'Selected Player')}
+                  </Text>
                 </View>
               )}
             </View>
-          ) : targetPlayer ? (
-            <View style={styles.pairHeaderContainer}>
-              {/* Actor Player */}
-              <View style={styles.pairPlayerCard}>
-                <View style={[styles.winnerDot, { backgroundColor: player.color }]}>
-                  <Text style={styles.pairDotNumber}>
-                    {player.id >= 1001 && player.id <= 1010
-                      ? (player.id === 1010 ? '0' : player.id - 1000)
-                      : (player.gender === 'female' ? '♀️' : player.gender === 'male' ? '♂️' : '1')}
-                  </Text>
-                </View>
-                <Text style={styles.pairRoleTitle}>
-                  {player.name || (player.gender === 'female' ? '♀️ Ella' : player.gender === 'male' ? '♂️ Él' : 'Jugador 1')}
-                </Text>
-                <Text style={styles.pairRoleSubtext}>
-                  {question.type === 'dare' ? 'Realiza el reto' : 'Pregunta'}
-                </Text>
-              </View>
 
-              {/* Interaction Arrow */}
-              <View style={styles.pairArrowContainer}>
-                <Text style={styles.pairArrow}>➔</Text>
-                <Text style={styles.pairArrowLabel}>hacia</Text>
-              </View>
-
-              {/* Target Player */}
-              <View style={styles.pairPlayerCard}>
-                <View style={[styles.winnerDot, { backgroundColor: targetPlayer.color }]}>
-                  <Text style={styles.pairDotNumber}>
-                    {targetPlayer.id >= 1001 && targetPlayer.id <= 1010
-                      ? (targetPlayer.id === 1010 ? '0' : targetPlayer.id - 1000)
-                      : (targetPlayer.gender === 'female' ? '♀️' : targetPlayer.gender === 'male' ? '♂️' : '2')}
-                  </Text>
-                </View>
-                <Text style={styles.pairRoleTitle}>
-                  {targetPlayer.name || (targetPlayer.gender === 'female' ? '♀️ Ella' : targetPlayer.gender === 'male' ? '♂️ Él' : 'Jugador 2')}
-                </Text>
-                <Text style={styles.pairRoleSubtext}>
-                  {question.type === 'dare' ? 'Recibe el reto' : 'Responde'}
-                </Text>
-              </View>
-            </View>
-          ) : (
-            <>
-              <Text style={styles.winnerLabel}>{player.name || 'Jugador Seleccionado'}</Text>
-              <View style={[styles.winnerDot, { backgroundColor: player.color }]}>
-                <View style={styles.winnerDotInner} />
-              </View>
-            </>
-          )}
-        </View>
-
-        {/* Clean localized metadata line */}
-        <View style={styles.metadataRow}>
-          <Text style={styles.metadataText}>
-            {getLevelEmoji()} {LEVEL_LABELS[level]}
-            {level === 'love' && question.depthBlock
-              ? `  ·  ${DEPTH_BLOCK_LABELS[question.depthBlock]}`
-              : `  ·  ${CATEGORY_LABELS[question.category] || question.category}`}
-          </Text>
-        </View>
-
-        {/* Segmented Truth / Dare Filter */}
-        <View style={styles.typeSwitcherRow}>
-          {([
-            { id: 'all', label: 'Aleatorio' },
-            { id: 'question', label: level === 'love' ? 'Preguntas' : 'Verdad' },
-            { id: 'dare', label: level === 'love' ? 'Conexión' : 'Reto' },
-          ] as const).map(opt => {
-            const active = preferredType === opt.id;
-            return (
-              <TouchableOpacity
-                key={opt.id}
-                style={[
-                  styles.typeSwitchBtn,
-                  active && { backgroundColor: level === 'love' ? '#BE185D' : theme.colors.primary },
-                ]}
-                onPress={() => handleSelectPreferredType(opt.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-              >
-                <Text style={[styles.typeSwitchText, active && styles.typeSwitchTextActive]}>
-                  {opt.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {/* Timer display when running or partially elapsed */}
-        {(isTimerActive || timeLeft < settings.timerDuration) && (
-          <Animated.View
-            style={[
-              styles.timerContainer,
-              { transform: [{ scale: timerAnim }] }
-            ]}
-          >
-            <Text style={[styles.timerText, { color: getTimerColor() }]}>
-              {timeLeft}s
+            {/* Unboxed Metadata Line */}
+            <Text style={styles.metadataText}>
+              {getLevelEmoji()} {levelLabels[level].toUpperCase()}
+              {level === 'love' && question.depthBlock
+                ? `  ·  ${depthBlockLabels[question.depthBlock]}`
+                : `  ·  ${categoryLabels[question.category] || question.category}`}
             </Text>
-            <View style={styles.timerInlineActions}>
-              <TouchableOpacity onPress={handleToggleTimer} style={styles.timerMiniBtn} accessibilityRole="button" accessibilityLabel={isTimerActive ? 'Pausar temporizador' : 'Reanudar temporizador'}>
-                <Text style={styles.timerMiniBtnText}>{isTimerActive ? 'Pausar' : 'Reanudar'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={handleResetTimer} style={styles.timerMiniBtn} accessibilityRole="button" accessibilityLabel="Reiniciar temporizador">
-                <Text style={styles.timerMiniBtnText}>Reiniciar</Text>
-              </TouchableOpacity>
+
+            {/* Segmented Truth / Dare Filter */}
+            <View style={styles.typeSwitcherRow}>
+              {([
+                { id: 'all', label: tr('Aleatorio', 'Random') },
+                { id: 'question', label: level === 'love' ? tr('Preguntas', 'Questions') : tr('Verdad', 'Truth') },
+                { id: 'dare', label: level === 'love' ? tr('Conexión', 'Connection') : tr('Reto', 'Dare') },
+              ] as const).map((opt) => {
+                const active = preferredType === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[
+                      styles.typeSwitchBtn,
+                      active && {
+                        backgroundColor: level === 'love' ? '#BE185D' : theme.colors.primary,
+                      },
+                    ]}
+                    onPress={() => handleSelectPreferredType(opt.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text style={[styles.typeSwitchText, active && styles.typeSwitchTextActive]}>
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
-          </Animated.View>
-        )}
 
-        {/* Question Card (Dominant Focal Anchor) */}
-        <Animated.View
-          style={[
-            styles.questionContainer,
-            {
-              borderColor: level === 'love' ? 'rgba(244, 114, 182, 0.45)' : 'rgba(255, 255, 255, 0.22)',
-              shadowColor: level === 'love' ? '#BE185D' : theme.colors.primary,
-              transform: [{ scale: cardSwapAnim }],
-            },
-          ]}
-        >
-          <Text style={[styles.questionType, { color: level === 'love' ? '#F472B6' : theme.colors.accent }]}>
-            {level === 'love'
-              ? question.type === 'dare'
-                ? '💞 Dinámica de Conexión'
-                : '💬 Pregunta para Enamorarse'
-              : question.type === 'dare'
-              ? '💋 Reto'
-              : '❓ Pregunta / Verdad'}
-          </Text>
-          <Text style={styles.questionText}>{formattedQuestionText}</Text>
-        </Animated.View>
+            {/* Active Countdown Timer with Progress Bar */}
+            {(isTimerActive || timeLeft < settings.timerDuration) && (
+              <Animated.View style={[styles.timerContainer, { transform: [{ scale: timerAnim }] }]}>
+                <View style={styles.timerTopRow}>
+                  <View style={styles.timerValueGroup}>
+                    <ModernIcon name="clock" size={18} color={getTimerColor()} />
+                    <Text style={[styles.timerText, { color: getTimerColor() }]}>{timeLeft}s</Text>
+                  </View>
+                  <View style={styles.timerInlineActions}>
+                    <TouchableOpacity
+                      onPress={handleToggleTimer}
+                      style={styles.timerMiniBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={isTimerActive ? tr('Pausar temporizador', 'Pause timer') : tr('Reanudar temporizador', 'Resume timer')}
+                    >
+                      <ModernIcon name={isTimerActive ? 'pause' : 'play'} size={13} color="#FFFFFF" />
+                      <Text style={styles.timerMiniBtnText}>
+                        {isTimerActive ? tr('Pausar', 'Pause') : tr('Seguir', 'Resume')}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleResetTimer}
+                      style={styles.timerMiniBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={tr('Reiniciar temporizador', 'Reset timer')}
+                    >
+                      <ModernIcon name="refresh" size={13} color="#A1A1AA" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+                <View style={styles.timerTrack}>
+                  <View
+                    style={[
+                      styles.timerFill,
+                      {
+                        width: `${Math.round(timerProgress * 100)}%`,
+                        backgroundColor: getTimerColor(),
+                      },
+                    ]}
+                  />
+                </View>
+              </Animated.View>
+            )}
 
-        {/* Timer & Reroll Quick Controls */}
-        <View style={styles.quickControlsRow}>
-          {!isTimerActive && timeLeft === settings.timerDuration && (
+            {/* Dominant Luminous Optic Mesh Question Card */}
+            <Animated.View
+              style={[
+                styles.questionCardWrap,
+                {
+                  transform: [{ scale: cardSwapAnim }],
+                },
+              ]}
+            >
+              <OpticMeshCard tone={level} contentStyle={[styles.questionCardInner, isCompact && styles.questionCardInnerCompact]}>
+                <View style={styles.questionCardHeaderRow}>
+                  <Text style={[styles.questionType, { color: OPTIC_TONES[level].accent }]}>
+                    {level === 'love'
+                      ? question.type === 'dare'
+                        ? tr('DINÁMICA DE CONEXIÓN', 'CONNECTION ACTIVITY')
+                        : tr('PREGUNTA PARA ENAMORARSE', 'FALL IN LOVE QUESTION')
+                      : question.type === 'dare'
+                      ? tr('RETO', 'DARE')
+                      : tr('VERDAD · PREGUNTA', 'TRUTH · QUESTION')}
+                  </Text>
+                  <Text style={styles.questionDegree}>{OPTIC_TONES[level].degree}</Text>
+                </View>
+
+                <Text style={[styles.questionText, isCompact && styles.questionTextCompact]}>
+                  {formattedQuestionText}
+                </Text>
+
+                {/* Inline quick controls inside card footer */}
+                <View style={styles.cardFooterControls}>
+                  {!isTimerActive && timeLeft === settings.timerDuration && (
+                    <AccessibleTouchable
+                      style={styles.inlineCardBtn}
+                      onPress={handleToggleTimer}
+                      accessibilityLabel={tr('Iniciar cronómetro', 'Start timer')}
+                      accessibilityHint={tr(`Iniciar cuenta regresiva de ${settings.timerDuration} segundos`, `Start a ${settings.timerDuration}-second countdown`)}
+                      accessibilityRole="button"
+                    >
+                      <ModernIcon name="clock" size={14} color="#E4E4E7" />
+                      <Text style={styles.inlineCardBtnText}>{settings.timerDuration}s</Text>
+                    </AccessibleTouchable>
+                  )}
+                  <AccessibleTouchable
+                    style={styles.inlineCardBtn}
+                    onPress={() => handleRerollQuestion()}
+                    accessibilityLabel={tr('Otro reto del mismo nivel', 'Another prompt at the same level')}
+                    accessibilityHint={tr('Cambia el reto actual por uno nuevo del mismo nivel', 'Swap the current card for another one')}
+                    accessibilityRole="button"
+                  >
+                    <ModernIcon name="refresh" size={14} color="#E4E4E7" />
+                    <Text style={styles.inlineCardBtnText}>{tr('Otro', 'Swap')}</Text>
+                  </AccessibleTouchable>
+                  <AccessibleTouchable
+                    style={styles.inlineCardBtn}
+                    onPress={() => setShowShareModal(true)}
+                    accessibilityLabel={tr('Compartir reto', 'Share card')}
+                    accessibilityRole="button"
+                  >
+                    <ModernIcon name="share" size={14} color="#E4E4E7" />
+                    <Text style={styles.inlineCardBtnText}>{tr('Compartir', 'Share')}</Text>
+                  </AccessibleTouchable>
+                </View>
+              </OpticMeshCard>
+            </Animated.View>
+
+            {/* Intensity Stepper + Penalty Row */}
+            <View style={styles.controlsGrid}>
+              <AccessibleTouchable
+                style={[styles.obsidianBtn, !canLevelDown && styles.obsidianBtnDisabled]}
+                onPress={canLevelDown ? onChangeLevelDown : undefined}
+                accessibilityLabel={tr('Hacer más suave', 'Dial it down')}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !canLevelDown }}
+              >
+                <ModernIcon name="arrow-down" size={14} color={canLevelDown ? '#E4E4E7' : '#71717A'} />
+                <Text style={[styles.obsidianBtnText, !canLevelDown && styles.obsidianBtnTextDisabled]}>
+                  {tr('Más suave', 'Softer')}
+                </Text>
+              </AccessibleTouchable>
+
+              <AccessibleTouchable
+                style={[styles.obsidianBtn, !canLevelUp && styles.obsidianBtnDisabled]}
+                onPress={canLevelUp ? onChangeLevelUp : undefined}
+                accessibilityLabel={tr('Hacer más picante', 'Turn up heat')}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !canLevelUp }}
+              >
+                <ModernIcon name="arrow-up" size={14} color={canLevelUp ? '#E4E4E7' : '#71717A'} />
+                <Text style={[styles.obsidianBtnText, !canLevelUp && styles.obsidianBtnTextDisabled]}>
+                  {tr('Más picante', 'Hotter')}
+                </Text>
+              </AccessibleTouchable>
+            </View>
+
             <AccessibleTouchable
-              style={[styles.timerButton, { borderColor: level === 'love' ? '#F472B6' : theme.colors.primary }]}
-              onPress={handleToggleTimer}
-              accessibilityLabel="Iniciar cronómetro"
-              accessibilityHint={`Iniciar cuenta regresiva de ${settings.timerDuration} segundos para el reto`}
+              style={styles.punishmentButton}
+              onPress={handleOpenPunishment}
+              accessibilityLabel={tr('Castigo o Shot si alguien se acobarda', 'Penalty or Shot if someone chickens out')}
               accessibilityRole="button"
             >
-              <Text style={styles.timerButtonText}>⏱️ {settings.timerDuration}s</Text>
+              <ModernIcon name="glass" size={15} color="#FF6B74" />
+              <Text style={styles.punishmentButtonText}>
+                {tr('¿Se acobardó? Ver castigo / shot', 'Chickened out? View penalty / shot')}
+              </Text>
             </AccessibleTouchable>
-          )}
-          <AccessibleTouchable
-            style={styles.rerollButton}
-            onPress={() => handleRerollQuestion()}
-            accessibilityLabel="Otro reto del mismo nivel"
-            accessibilityHint="Cambia el reto actual por uno nuevo del mismo nivel"
-            accessibilityRole="button"
-          >
-            <Text style={styles.rerollButtonText}>🎲 Otro</Text>
-          </AccessibleTouchable>
-        </View>
 
-        {/* Level controls */}
-        <View style={styles.levelControls}>
-          <AccessibleTouchable
-            style={[styles.levelButton, !canLevelDown && styles.levelButtonDisabled]}
-            onPress={canLevelDown ? onChangeLevelDown : undefined}
-            accessibilityLabel="Hacer más suave"
-            accessibilityHint={canLevelDown ? "Disminuir intensidad" : "Ya está en el nivel más suave"}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !canLevelDown }}
-          >
-            <Text style={[styles.levelButtonText, !canLevelDown && styles.levelButtonTextDisabled]}>
-              ⬇️ Más Suave
-            </Text>
-          </AccessibleTouchable>
+            {/* Primary Bottom Action Bar */}
+            <View style={styles.actionButtons}>
+              <AccessibleTouchable
+                style={[styles.skipButton, !canSkip && styles.skipButtonDisabled]}
+                onPress={handleSkip}
+                accessibilityLabel={tr(`Saltar reto. Quedan ${settings.skipLimit - skipCount} cambios`, `Skip card. ${settings.skipLimit - skipCount} left`)}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !canSkip }}
+              >
+                <Text style={[styles.skipButtonText, !canSkip && styles.skipButtonTextDisabled]}>
+                  {tr('Pasar', 'Skip')} ({settings.skipLimit - skipCount})
+                </Text>
+              </AccessibleTouchable>
 
-          <AccessibleTouchable
-            style={[styles.levelButton, !canLevelUp && styles.levelButtonDisabled]}
-            onPress={canLevelUp ? onChangeLevelUp : undefined}
-            accessibilityLabel="Hacer más picante"
-            accessibilityHint={canLevelUp ? "Aumentar intensidad" : "Ya está en el nivel más caliente"}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !canLevelUp }}
-          >
-            <Text style={[styles.levelButtonText, !canLevelUp && styles.levelButtonTextDisabled]}>
-              Más Picante ⬆️
-            </Text>
-          </AccessibleTouchable>
-        </View>
-
-        {/* Secondary Actions: Punishment (Shot) & Share */}
-        <View style={styles.secondaryActionsRow}>
-          <AccessibleTouchable
-            style={styles.punishmentButton}
-            onPress={handleOpenPunishment}
-            accessibilityLabel="Castigo o Shot si alguien se acobarda"
-            accessibilityHint="Muestra un castigo divertido para quien no cumpla el reto"
-            accessibilityRole="button"
-          >
-            <Text style={styles.punishmentButtonText}>🥃 ¿Se acobardó? (Castigo)</Text>
-          </AccessibleTouchable>
-
-          <AccessibleTouchable
-            style={styles.shareStoryButton}
-            onPress={() => setShowShareModal(true)}
-            accessibilityLabel="Compartir reto en historias"
-            accessibilityHint="Genera una tarjeta elegante para compartir en Instagram o WhatsApp"
-            accessibilityRole="button"
-          >
-            <Text style={styles.shareStoryButtonText}>📸 Compartir</Text>
-          </AccessibleTouchable>
-        </View>
-
-        {/* Action buttons */}
-        <View style={styles.actionButtons}>
-          <AccessibleTouchable
-            style={[styles.skipButton, !canSkip && styles.skipButtonDisabled]}
-            onPress={handleSkip}
-            accessibilityLabel={`Saltar reto. Quedan ${settings.skipLimit - skipCount} cambios`}
-            accessibilityHint="Pasar de este reto"
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !canSkip }}
-          >
-            <Text style={[styles.skipButtonText, !canSkip && styles.skipButtonTextDisabled]}>
-              Pasar ({settings.skipLimit - skipCount})
-            </Text>
-          </AccessibleTouchable>
-
-          <AccessibleTouchable
-            style={[styles.completeButton, { backgroundColor: theme.colors.primary, shadowColor: theme.colors.primary }]}
-            onPress={handleComplete}
-            accessibilityLabel="Completar reto"
-            accessibilityHint="Marcar reto como cumplido y sumar experiencia"
-            accessibilityRole="button"
-          >
-            <Text style={styles.completeButtonText}>
-              {timeLeft === 0 ? "¡Tiempo Cumplido! →" : '¡Completado! →'}
-            </Text>
-          </AccessibleTouchable>
-        </View>
-      </Animated.View>
-      </ScrollView>
-
-      {/* Punishment / Shot Modal */}
-      <Modal
-        visible={showPunishmentModal}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setShowPunishmentModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.punishmentCard}>
-            <Text style={styles.punishmentTitle}>🥃 ¡CASTIGO / SHOT!</Text>
-            <Text style={styles.punishmentSubtitle}>
-              Por no cumplir el reto, toca pagar penitencia:
-            </Text>
-            <View style={styles.punishmentBox}>
-              <Text style={styles.punishmentText}>{currentPunishment}</Text>
+              <AccessibleTouchable
+                style={[
+                  styles.completeButton,
+                  { backgroundColor: level === 'love' ? '#DB2777' : theme.colors.primary },
+                ]}
+                onPress={handleComplete}
+                accessibilityLabel={tr('Completar reto', 'Complete round')}
+                accessibilityRole="button"
+              >
+                <Text style={styles.completeButtonText}>
+                  {timeLeft === 0 ? tr('¡Tiempo Cumplido!', "Time's Up!") : tr('¡Completado!', 'Done!')}
+                </Text>
+                <ModernIcon name="arrow-right" size={17} color="#FFFFFF" />
+              </AccessibleTouchable>
             </View>
-            <View style={styles.punishmentActions}>
-              <TouchableOpacity
-                style={styles.anotherPunishmentBtn}
-                onPress={() => {
-                  const randomPunishment = PUNISHMENTS[Math.floor(Math.random() * PUNISHMENTS.length)];
-                  setCurrentPunishment(randomPunishment);
-                  soundManager.playSound('shot');
-                }}
-              >
-                <Text style={styles.anotherPunishmentBtnText}>🎲 Otro Castigo</Text>
-              </TouchableOpacity>
 
+            <Text style={styles.swipeHintText}>
+              {canSkip
+                ? tr('← Desliza para pasar  ·  Desliza para completar →', '← Swipe to skip  ·  Swipe to complete →')
+                : tr('Desliza a la derecha para completar →', 'Swipe right to complete →')}
+            </Text>
+          </Animated.View>
+        </ScrollView>
+
+        {/* OLED Punishment / Shot Modal */}
+        <Modal
+          visible={showPunishmentModal}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setShowPunishmentModal(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.punishmentCard}>
+              <Text style={styles.punishmentTitle}>{tr('CASTIGO · SHOT', 'PENALTY · SHOT')}</Text>
+              <Text style={styles.punishmentSubtitle}>
+                {tr('Por no cumplir el reto, toca pagar penitencia:', 'Refused the challenge? Time to pay the penalty:')}
+              </Text>
+              <View style={styles.punishmentBox}>
+                <Text style={styles.punishmentText}>{PUNISHMENTS[currentPunishmentIdx] || PUNISHMENTS[0]}</Text>
+              </View>
+              <View style={styles.punishmentActions}>
+                <TouchableOpacity
+                  style={styles.anotherPunishmentBtn}
+                  onPress={() => {
+                    setCurrentPunishmentIdx(pickNextPunishmentIndex());
+                    soundManager.playSound('shot');
+                  }}
+                >
+                  <Text style={styles.anotherPunishmentBtnText}>{tr('↻ Otro', '↻ Another')}</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.acceptPunishmentBtn, { backgroundColor: theme.colors.primary }]}
+                  onPress={() => {
+                    recordSeen(question.id);
+                    setShowPunishmentModal(false);
+                    soundManager.playSound('complete');
+                    onComplete(question.id, question.category, true, getElapsedSeconds());
+                  }}
+                >
+                  <Text style={styles.acceptPunishmentBtnText}>{tr('Cumplido 🥃', 'Done 🥃')}</Text>
+                </TouchableOpacity>
+              </View>
               <TouchableOpacity
-                style={[styles.acceptPunishmentBtn, { backgroundColor: theme.colors.primary }]}
-                onPress={() => {
-                  setShowPunishmentModal(false);
-                  soundManager.playSound('complete');
-                  onComplete(question.id, question.category, true, getElapsedSeconds());
-                }}
+                style={styles.modalDismissLink}
+                onPress={() => setShowPunishmentModal(false)}
               >
-                <Text style={styles.acceptPunishmentBtnText}>¡Castigo Cumplido! 🥃</Text>
+                <Text style={styles.modalDismissText}>{tr('Volver al reto', 'Back to card')}</Text>
               </TouchableOpacity>
             </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
 
-      {/* Live Party Scoreboard Modal */}
-      <PartyScoreboardModal
-        visible={showScoreboard}
-        scores={sessionScores}
-        roundCount={sessionRoundCount}
-        onClose={() => setShowScoreboard(false)}
-        onResetSession={() => onResetSessionScores?.()}
-      />
-
-      {/* Share Card Modal */}
-      {showShareModal && (
-        <ShareCard
-          title="Kinky Finger Picker"
-          subtitle={formattedQuestionText}
-          emoji={getLevelEmoji()}
-          stats={{
-            level,
-          }}
-          onShareSuccess={onShareSuccess}
-          onClose={() => setShowShareModal(false)}
+        {/* Live Party Scoreboard Modal */}
+        <PartyScoreboardModal
+          visible={showScoreboard}
+          scores={sessionScores}
+          roundCount={sessionRoundCount}
+          onClose={() => setShowScoreboard(false)}
+          onResetSession={() => onResetSessionScores?.()}
         />
-      )}
-    </LinearGradient>
+
+        {/* Share Card Modal */}
+        {showShareModal && (
+          <ShareCard
+            title="Kinky Finger Picker"
+            subtitle={formattedQuestionText}
+            emoji={getLevelEmoji()}
+            stats={{ level }}
+            onShareSuccess={onShareSuccess}
+            onClose={() => setShowShareModal(false)}
+          />
+        )}
+      </View>
     </SwipeGesture>
   );
 }
@@ -932,6 +1103,7 @@ export default function ImprovedQuestionScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#000000',
   },
   scrollView: {
     flex: 1,
@@ -941,14 +1113,14 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 24,
+    paddingTop: 44,
+    paddingBottom: 32,
     paddingHorizontal: 20,
   },
   content: {
-    justifyContent: 'center',
     alignItems: 'center',
     width: '100%',
-    maxWidth: 600,
+    maxWidth: 560,
     alignSelf: 'center',
   },
   topUtilityBar: {
@@ -956,9 +1128,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 14,
+    marginBottom: 20,
     gap: 8,
-    flexWrap: 'wrap',
   },
   topUtilityLeft: {
     flexDirection: 'row',
@@ -968,102 +1139,90 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
   },
-  utilityChip: {
-    backgroundColor: 'rgba(255,255,255,0.09)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 38,
-    justifyContent: 'center',
+  transparentUtilityBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-  },
-  utilityChipFav: {
-    backgroundColor: 'rgba(250, 204, 21, 0.18)',
-    borderColor: 'rgba(250, 204, 21, 0.7)',
+    justifyContent: 'center',
+    gap: 6,
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: 8,
+    backgroundColor: 'transparent',
   },
   utilityChipText: {
-    color: '#fff',
-    fontSize: 12,
+    color: '#D4D4D8',
+    fontSize: 12.5,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   quickToastBanner: {
-    backgroundColor: 'rgba(0,0,0,0.68)',
+    backgroundColor: '#0B0B0E',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
+    borderColor: 'rgba(255,255,255,0.14)',
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 12,
-    marginBottom: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginBottom: 14,
   },
   quickToastText: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },
   winnerSection: {
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 18,
+    width: '100%',
+  },
+  soloWinnerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   winnerLabel: {
     fontSize: 16,
-    color: '#fff',
-    opacity: 0.9,
-    marginBottom: 12,
-    fontWeight: '600',
+    color: '#FFFFFF',
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   winnerDot: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.9)',
   },
   winnerDotInner: {
-    width: 45,
-    height: 45,
-    borderRadius: 22.5,
-    backgroundColor: 'rgba(255,255,255,0.4)',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.3)',
   },
   groupContainer: {
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    borderRadius: 24,
+    backgroundColor: '#0B0B0E',
+    borderRadius: 20,
     paddingVertical: 14,
     paddingHorizontal: 16,
-    borderWidth: 1.5,
-    borderColor: 'rgba(229, 9, 20, 0.4)',
-    width: '100%',
-    maxWidth: 520,
-  },
-  groupBanner: {
-    backgroundColor: 'rgba(229, 9, 20, 0.25)',
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 12,
-    marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#E50914',
+    borderColor: 'rgba(255,255,255,0.1)',
+    width: '100%',
   },
   groupBannerText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 0.5,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    marginBottom: 8,
+    textAlign: 'center',
   },
   groupSubDescription: {
-    color: 'rgba(255,255,255,0.7)',
+    color: '#A1A1AA',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
     textAlign: 'center',
-    marginBottom: 10,
-    paddingHorizontal: 8,
+    marginBottom: 12,
   },
   allVsOneRow: {
     flexDirection: 'row',
@@ -1073,64 +1232,55 @@ const styles = StyleSheet.create({
   },
   soloHighlightCard: {
     alignItems: 'center',
-    backgroundColor: 'rgba(229, 9, 20, 0.15)',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: '#E50914',
+    backgroundColor: '#121216',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(229, 9, 20, 0.45)',
   },
   soloHighlightLabel: {
-    color: '#FFA040',
+    color: '#FF4D5A',
     fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-    marginBottom: 4,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    marginBottom: 6,
   },
   soloName: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
-    marginTop: 4,
+    marginTop: 6,
   },
   groupDotLarge: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
-    shadowRadius: 5,
-    elevation: 5,
     borderWidth: 2,
-    borderColor: '#fff',
+    borderColor: '#FFFFFF',
   },
   groupDotNumberLarge: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '900',
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
   },
   groupTeamCard: {
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 18,
+    backgroundColor: '#121216',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: 'rgba(255,255,255,0.1)',
   },
   groupTeamLabel: {
-    color: '#fff',
+    color: '#E4E4E7',
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 0.8,
     marginBottom: 6,
-    opacity: 0.9,
   },
   groupTeamDots: {
     flexDirection: 'row',
@@ -1141,30 +1291,34 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   groupDotSmall: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.3,
-    shadowRadius: 2,
-    elevation: 3,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
   },
   groupDotNumberSmall: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '900',
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
+    fontWeight: '800',
   },
   groupTeamRole: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 10,
-    fontWeight: '600',
-    marginTop: 4,
+    color: '#A1A1AA',
+    fontSize: 11,
+    marginTop: 6,
+  },
+  groupVsContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  groupVsSub: {
+    color: '#71717A',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
   },
   singlePairCenterRow: {
     alignItems: 'center',
@@ -1172,315 +1326,333 @@ const styles = StyleSheet.create({
   },
   singlePairCard: {
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: '#E50914',
+    gap: 8,
   },
   singlePairHeart: {
-    fontSize: 20,
+    color: '#E50914',
+    fontSize: 18,
     marginHorizontal: 8,
   },
   singlePairCardTitle: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '800',
-    marginTop: 6,
+    fontWeight: '700',
   },
   crossCouplesRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 16,
+    gap: 14,
   },
   pairsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: 10,
   },
   pairBox: {
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: '#121216',
+    borderRadius: 14,
     paddingVertical: 8,
     paddingHorizontal: 12,
-    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   pairBoxTitle: {
-    color: '#fff',
-    fontSize: 12,
+    color: '#A1A1AA',
+    fontSize: 10,
     fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
     marginBottom: 6,
-    opacity: 0.9,
   },
   pairDots: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
   },
   groupDot: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 4,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
   },
   groupDotNumber: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '900',
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
   pairPlus: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-    opacity: 0.8,
-  },
-  groupVsContainer: {
-    alignItems: 'center',
-    paddingHorizontal: 2,
-  },
-  groupVsText: {
-    fontSize: 18,
-  },
-  groupVsSub: {
-    color: '#E50914',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1,
+    color: '#71717A',
+    fontSize: 13,
+    fontWeight: '700',
+    marginHorizontal: 2,
   },
   pairHeaderContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 16,
-    paddingVertical: 12,
+    backgroundColor: '#0B0B0E',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+    borderRadius: 20,
+    paddingVertical: 14,
     paddingHorizontal: 20,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.2)',
+    width: '100%',
   },
   pairPlayerCard: {
     alignItems: 'center',
-    minWidth: 80,
+    flex: 1,
   },
   pairDotNumber: {
-    color: '#fff',
-    fontSize: 20,
-    fontWeight: '900',
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
   },
   pairRoleTitle: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: 'bold',
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
     marginTop: 6,
   },
   pairRoleSubtext: {
-    color: '#fff',
+    color: '#A1A1AA',
     fontSize: 11,
-    opacity: 0.75,
+    fontWeight: '500',
     marginTop: 2,
-    fontWeight: '600',
   },
   pairArrowContainer: {
     alignItems: 'center',
     paddingHorizontal: 4,
   },
   pairArrow: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: '900',
-    opacity: 0.9,
+    color: '#A1A1AA',
+    fontSize: 20,
+    fontWeight: '600',
   },
   pairArrowLabel: {
-    color: '#fff',
+    color: '#71717A',
     fontSize: 10,
-    fontWeight: '700',
-    opacity: 0.7,
+    fontWeight: '600',
     textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  metadataRow: {
-    marginBottom: 10,
-    alignItems: 'center',
+    letterSpacing: 0.6,
   },
   metadataText: {
-    color: 'rgba(255,255,255,0.84)',
-    fontSize: 13,
+    color: '#A1A1AA',
+    fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.3,
+    letterSpacing: 1.1,
     textAlign: 'center',
+    marginBottom: 14,
   },
   typeSwitcherRow: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: '#0B0B0E',
     borderRadius: 14,
     padding: 4,
-    gap: 4,
-    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+    marginBottom: 18,
     width: '100%',
-    maxWidth: 360,
   },
   typeSwitchBtn: {
     flex: 1,
     paddingVertical: 9,
-    borderRadius: 11,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 38,
   },
   typeSwitchText: {
-    color: 'rgba(255,255,255,0.7)',
+    color: '#A1A1AA',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   typeSwitchTextActive: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontWeight: '800',
   },
   timerContainer: {
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 20,
-    marginBottom: 18,
-    alignItems: 'center',
+    backgroundColor: '#0B0B0E',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    marginBottom: 14,
+    width: '100%',
+    gap: 10,
+  },
+  timerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  timerValueGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   timerText: {
-    fontSize: 30,
-    fontWeight: '900',
+    fontSize: 24,
+    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
   timerInlineActions: {
     flexDirection: 'row',
-    gap: 12,
-    marginTop: 8,
+    gap: 8,
   },
   timerMiniBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#16161C',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    minHeight: 34,
   },
   timerMiniBtnText: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },
-  questionContainer: {
-    backgroundColor: 'rgba(20, 20, 28, 0.78)',
-    borderRadius: 24,
-    padding: 24,
-    marginBottom: 18,
-    minHeight: 168,
+  timerTrack: {
     width: '100%',
-    justifyContent: 'center',
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+  },
+  timerFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  questionCardWrap: {
+    width: '100%',
+    marginBottom: 16,
+  },
+  questionCardInner: {
+    paddingHorizontal: 24,
+    paddingTop: 22,
+    paddingBottom: 20,
+  },
+  questionCardInnerCompact: {
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 16,
+  },
+  questionCardHeaderRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-    shadowColor: '#E50914',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 8,
+    justifyContent: 'space-between',
+    marginBottom: 18,
   },
   questionType: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '800',
-    color: '#FF4D5A',
-    marginBottom: 12,
-    letterSpacing: 1,
+    letterSpacing: 1.5,
+  },
+  questionDegree: {
+    fontSize: 28,
+    fontWeight: '200',
+    color: 'rgba(255, 255, 255, 0.86)',
+    letterSpacing: -1,
+    fontVariant: ['tabular-nums'],
   },
   questionText: {
-    fontSize: 21,
-    color: '#fff',
+    fontSize: 23,
+    lineHeight: 33,
+    color: '#FFFFFF',
     textAlign: 'center',
-    lineHeight: 30,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    marginBottom: 24,
+  },
+  questionTextCompact: {
+    fontSize: 20,
+    lineHeight: 29,
+    marginBottom: 20,
+  },
+  cardFooterControls: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+  },
+  inlineCardBtn: {
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: 'transparent',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  inlineCardBtnText: {
+    color: '#E4E4E7',
+    fontSize: 12.5,
     fontWeight: '700',
   },
-  quickControlsRow: {
+  controlsGrid: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: 16,
     width: '100%',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
+    marginBottom: 10,
   },
-  timerButton: {
-    backgroundColor: 'rgba(229, 9, 20, 0.16)',
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: 'rgba(229, 9, 20, 0.6)',
-    minHeight: 44,
-    justifyContent: 'center',
-  },
-  timerButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  rerollButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.09)',
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.24)',
-    minHeight: 44,
-    justifyContent: 'center',
-  },
-  rerollButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  levelControls: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 20,
-    width: '100%',
-  },
-  levelButton: {
+  obsidianBtn: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: '#0B0B0E',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 14,
     paddingVertical: 12,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
+    minHeight: 44,
   },
-  levelButtonDisabled: {
-    opacity: 0.25,
+  obsidianBtnDisabled: {
+    opacity: 0.35,
   },
-  levelButtonText: {
-    color: '#fff',
-    fontSize: 14,
+  obsidianBtnText: {
+    color: '#E4E4E7',
+    fontSize: 13,
     fontWeight: '700',
   },
-  levelButtonTextDisabled: {
-    opacity: 0.4,
+  obsidianBtnTextDisabled: {
+    color: '#71717A',
+  },
+  punishmentButton: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: '#0B0B0E',
+    borderWidth: 1,
+    borderColor: 'rgba(229, 9, 20, 0.32)',
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    minHeight: 44,
+  },
+  punishmentButtonText: {
+    color: '#FF6B74',
+    fontSize: 13,
+    fontWeight: '700',
   },
   actionButtons: {
     flexDirection: 'row',
@@ -1489,163 +1661,132 @@ const styles = StyleSheet.create({
   },
   skipButton: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: '#0B0B0E',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 16,
     paddingVertical: 16,
-    borderRadius: 22,
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
+    justifyContent: 'center',
+    minHeight: 54,
   },
   skipButtonDisabled: {
-    opacity: 0.3,
+    opacity: 0.35,
   },
   skipButtonText: {
-    color: '#fff',
-    fontSize: 16,
+    color: '#E4E4E7',
+    fontSize: 15,
     fontWeight: '700',
   },
   skipButtonTextDisabled: {
-    opacity: 0.5,
+    color: '#71717A',
   },
   completeButton: {
-    flex: 1.4,
-    backgroundColor: '#E50914',
+    flex: 2,
+    flexDirection: 'row',
+    gap: 8,
+    borderRadius: 16,
     paddingVertical: 16,
-    borderRadius: 22,
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
-    shadowColor: '#E50914',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.6,
-    shadowRadius: 10,
-    elevation: 8,
+    justifyContent: 'center',
+    minHeight: 54,
   },
   completeButtonText: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  secondaryActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    width: '100%',
-    marginBottom: 12,
-  },
-  punishmentButton: {
-    flex: 1.2,
-    backgroundColor: 'rgba(255, 140, 0, 0.16)',
-    paddingVertical: 12,
-    borderRadius: 18,
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 140, 0, 0.65)',
-  },
-  punishmentButtonText: {
-    color: '#FFA040',
-    fontSize: 13,
     fontWeight: '800',
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
   },
-  shareStoryButton: {
-    flex: 0.8,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    paddingVertical: 12,
-    borderRadius: 18,
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
-  },
-  shareStoryButtonText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '800',
+  swipeHintText: {
+    marginTop: 14,
+    color: '#52525B',
+    fontSize: 11.5,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
+    backgroundColor: 'rgba(0,0,0,0.88)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
+    padding: 20,
   },
   punishmentCard: {
     width: '100%',
-    maxWidth: 460,
-    backgroundColor: '#160809',
-    borderRadius: 26,
-    padding: 26,
-    borderWidth: 2,
-    borderColor: '#E50914',
+    maxWidth: 420,
+    backgroundColor: '#0B0B0E',
+    borderRadius: 24,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(229, 9, 20, 0.35)',
     alignItems: 'center',
-    shadowColor: '#E50914',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.6,
-    shadowRadius: 18,
-    elevation: 14,
   },
   punishmentTitle: {
-    color: '#FFA040',
-    fontSize: 24,
-    fontWeight: '900',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.6,
+    color: '#FF4D5A',
     marginBottom: 8,
-    textAlign: 'center',
-    letterSpacing: 0.8,
   },
   punishmentSubtitle: {
-    color: 'rgba(255,255,255,0.75)',
     fontSize: 14,
+    color: '#A1A1AA',
     textAlign: 'center',
-    marginBottom: 20,
-    fontWeight: '600',
+    marginBottom: 18,
   },
   punishmentBox: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 18,
-    padding: 20,
     width: '100%',
-    marginBottom: 22,
+    backgroundColor: '#121216',
+    borderRadius: 16,
+    padding: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255, 140, 0, 0.4)',
+    borderColor: 'rgba(255,255,255,0.08)',
+    marginBottom: 20,
   },
   punishmentText: {
-    color: '#fff',
     fontSize: 18,
-    textAlign: 'center',
     lineHeight: 26,
+    color: '#FFFFFF',
+    textAlign: 'center',
     fontWeight: '700',
   },
   punishmentActions: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     width: '100%',
   },
   anotherPunishmentBtn: {
     flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: '#16161C',
+    borderRadius: 14,
     paddingVertical: 14,
-    borderRadius: 18,
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.25)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
   },
   anotherPunishmentBtnText: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
   },
   acceptPunishmentBtn: {
-    flex: 1.2,
-    backgroundColor: '#E50914',
+    flex: 1.5,
+    borderRadius: 14,
     paddingVertical: 14,
-    borderRadius: 18,
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.85)',
   },
   acceptPunishmentBtnText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '900',
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  modalDismissLink: {
+    marginTop: 14,
+    paddingVertical: 6,
+  },
+  modalDismissText: {
+    color: '#A1A1AA',
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

@@ -12,7 +12,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { Player } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 import { soundManager } from '../utils/sounds';
+import { ModernIcon } from './ui/ModernIcon';
 
 interface Props {
   mode: 'couple' | 'roulette';
@@ -32,11 +34,15 @@ export default function AlternativeGameModesView({
   onPlayerSelected,
 }: Props) {
   const { theme } = useTheme();
+  const { tr } = useLanguage();
   const palette = theme.colors.playerColors;
 
+  const defaultP1 = tr('Persona 1', 'Partner 1');
+  const defaultP2 = tr('Persona 2', 'Partner 2');
+
   // Couple mode state
-  const [partner1, setPartner1] = useState(customNames[0] || 'Persona 1');
-  const [partner2, setPartner2] = useState(customNames[1] || 'Persona 2');
+  const [partner1, setPartner1] = useState(customNames[0] || defaultP1);
+  const [partner2, setPartner2] = useState(customNames[1] || defaultP2);
   const [editingCouple, setEditingCouple] = useState(false);
 
   // Roulette mode state
@@ -48,10 +54,10 @@ export default function AlternativeGameModesView({
 
   useEffect(() => {
     if (!editingCouple) {
-      setPartner1(customNames[0] || 'Persona 1');
-      setPartner2(customNames[1] || 'Persona 2');
+      setPartner1(customNames[0] || defaultP1);
+      setPartner2(customNames[1] || defaultP2);
     }
-  }, [customNames, editingCouple]);
+  }, [customNames, editingCouple, defaultP1, defaultP2]);
 
   useEffect(() => {
     return () => {
@@ -61,11 +67,16 @@ export default function AlternativeGameModesView({
 
   const rouletteRoster = customNames.length >= 2
     ? customNames
-    : ['Jugador 1', 'Jugador 2', 'Jugador 3', 'Jugador 4'];
+    : [
+        tr('Jugador 1', 'Player 1'),
+        tr('Jugador 2', 'Player 2'),
+        tr('Jugador 3', 'Player 3'),
+        tr('Jugador 4', 'Player 4'),
+      ];
 
   const saveCoupleNames = () => {
-    const n1 = partner1.trim() || 'Persona 1';
-    const n2 = partner2.trim() || 'Persona 2';
+    const n1 = partner1.trim() || defaultP1;
+    const n2 = partner2.trim() || defaultP2;
     setPartner1(n1);
     setPartner2(n2);
     const rest = customNames.slice(2);
@@ -75,12 +86,12 @@ export default function AlternativeGameModesView({
   };
 
   const launchCoupleTurn = (randomTurn: boolean = false) => {
-    const n1 = partner1.trim() || 'Persona 1';
-    const n2 = partner2.trim() || 'Persona 2';
+    const n1 = partner1.trim() || defaultP1;
+    const n2 = partner2.trim() || defaultP2;
     const turn = randomTurn ? (Math.random() < 0.5 ? 0 : 1) : coupleTurnIndex % 2;
 
     const p1: Player = { id: 2001, x: 0, y: 0, color: palette[0] || '#E50914', name: n1 };
-    const p2: Player = { id: 2002, x: 0, y: 0, color: palette[1] || '#8338EC', name: n2 };
+    const p2: Player = { id: 2002, x: 0, y: 0, color: palette[1] || '#8B5CF6', name: n2 };
 
     soundManager.playSound('winner');
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -128,7 +139,7 @@ export default function AlternativeGameModesView({
       soundManager.playSound('tick');
 
       Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.07, duration: 55, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1.06, duration: 55, useNativeDriver: true }),
         Animated.timing(pulseAnim, { toValue: 1, duration: 55, useNativeDriver: true }),
       ]).start();
 
@@ -154,7 +165,7 @@ export default function AlternativeGameModesView({
           id: 3001 + targetIdx,
           x: 0,
           y: 0,
-          color: palette[targetIdx % palette.length] || '#3A86FF',
+          color: palette[targetIdx % palette.length] || '#3B82F6',
           name: rouletteRoster[targetIdx],
         };
 
@@ -193,9 +204,9 @@ export default function AlternativeGameModesView({
 
     return (
       <ScrollView contentContainerStyle={styles.scrollCenter} showsVerticalScrollIndicator={false}>
-        <View style={[styles.panel, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
-          <Text style={styles.modeKicker}>💘 MODO SOLO PAREJA</Text>
-          <Text style={styles.panelTitle}>Turnos 1 contra 1</Text>
+        <View style={[styles.panel, { backgroundColor: theme.colors.cardBackground }]}>
+          <Text style={styles.modeKicker}>{tr('Modo solo pareja', 'Couples only mode')}</Text>
+          <Text style={styles.panelTitle}>{tr('Turnos 1 contra 1', '1 vs 1 Turns')}</Text>
 
           {editingCouple ? (
             <View style={styles.editCoupleBox}>
@@ -203,21 +214,21 @@ export default function AlternativeGameModesView({
                 style={styles.input}
                 value={partner1}
                 onChangeText={setPartner1}
-                placeholder="Nombre persona 1"
-                placeholderTextColor="rgba(255,255,255,0.45)"
+                placeholder={tr('Nombre persona 1', 'Partner 1 name')}
+                placeholderTextColor="#71717A"
               />
               <TextInput
                 style={styles.input}
                 value={partner2}
                 onChangeText={setPartner2}
-                placeholder="Nombre persona 2"
-                placeholderTextColor="rgba(255,255,255,0.45)"
+                placeholder={tr('Nombre persona 2', 'Partner 2 name')}
+                placeholderTextColor="#71717A"
               />
               <TouchableOpacity
                 style={[styles.saveBtn, { backgroundColor: theme.colors.primary }]}
                 onPress={saveCoupleNames}
               >
-                <Text style={styles.saveBtnText}>Guardar nombres</Text>
+                <Text style={styles.saveBtnText}>{tr('Guardar nombres', 'Save names')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -226,40 +237,49 @@ export default function AlternativeGameModesView({
                 <View
                   style={[
                     styles.partnerCard,
-                    activeTurn === 0 && { borderColor: theme.colors.primary, backgroundColor: 'rgba(255,255,255,0.1)' },
+                    activeTurn === 0 && { borderColor: theme.colors.primary, backgroundColor: '#120A0D' },
                   ]}
                 >
                   <View style={[styles.avatarCircle, { backgroundColor: palette[0] || '#E50914' }]}>
                     <Text style={styles.avatarLetter}>{partner1.charAt(0).toUpperCase()}</Text>
                   </View>
                   <Text style={styles.partnerName} numberOfLines={1}>{partner1}</Text>
-                  <Text style={styles.partnerRole}>{activeTurn === 0 ? 'Su turno ✨' : 'Espera'}</Text>
+                  <Text style={styles.partnerRole}>
+                    {activeTurn === 0 ? tr('Su turno', 'Your turn') : tr('Espera', 'Waiting')}
+                  </Text>
                 </View>
 
-                <Text style={styles.versusHeart}>💘</Text>
+                <View style={styles.versusHeartWrap}>
+                  <ModernIcon name="heart" size={22} color={theme.colors.primary} />
+                </View>
 
                 <View
                   style={[
                     styles.partnerCard,
-                    activeTurn === 1 && { borderColor: theme.colors.primary, backgroundColor: 'rgba(255,255,255,0.1)' },
+                    activeTurn === 1 && { borderColor: theme.colors.primary, backgroundColor: '#120A0D' },
                   ]}
                 >
-                  <View style={[styles.avatarCircle, { backgroundColor: palette[1] || '#8338EC' }]}>
+                  <View style={[styles.avatarCircle, { backgroundColor: palette[1] || '#8B5CF6' }]}>
                     <Text style={styles.avatarLetter}>{partner2.charAt(0).toUpperCase()}</Text>
                   </View>
                   <Text style={styles.partnerName} numberOfLines={1}>{partner2}</Text>
-                  <Text style={styles.partnerRole}>{activeTurn === 1 ? 'Su turno ✨' : 'Espera'}</Text>
+                  <Text style={styles.partnerRole}>
+                    {activeTurn === 1 ? tr('Su turno', 'Your turn') : tr('Espera', 'Waiting')}
+                  </Text>
                 </View>
               </View>
 
               <Text style={styles.turnBanner}>
-                Ahora le toca a <Text style={{ color: theme.colors.primary, fontWeight: '900' }}>{actorName}</Text> con {targetName}
+                {tr('Turno de ', 'Up now: ')}
+                <Text style={{ color: theme.colors.primary, fontWeight: '800' }}>{actorName}</Text>
+                {tr(' con ', ' with ')}
+                {targetName}
               </Text>
 
               <TouchableOpacity
                 style={styles.primaryActionWrap}
                 onPress={() => launchCoupleTurn(false)}
-                activeOpacity={0.88}
+                activeOpacity={0.86}
               >
                 <LinearGradient
                   colors={theme.colors.gradients.primary}
@@ -267,16 +287,27 @@ export default function AlternativeGameModesView({
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                 >
-                  <Text style={styles.primaryActionText}>Sacar Reto / Verdad →</Text>
+                  <View style={styles.btnIconRow}>
+                    <Text style={styles.primaryActionText}>
+                      {tr('Sacar Carta', 'Draw Card')}
+                    </Text>
+                    <ModernIcon name="arrow-right" size={18} color="#FFFFFF" />
+                  </View>
                 </LinearGradient>
               </TouchableOpacity>
 
               <View style={styles.secondaryRow}>
                 <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => launchCoupleTurn(true)}>
-                  <Text style={styles.secondaryActionText}>🎲 Turno al azar</Text>
+                  <View style={styles.btnIconRow}>
+                    <ModernIcon name="shuffle" size={15} color="#E4E4E7" />
+                    <Text style={styles.secondaryActionText}>{tr('Turno al azar', 'Random turn')}</Text>
+                  </View>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => setEditingCouple(true)}>
-                  <Text style={styles.secondaryActionText}>✏️ Editar nombres</Text>
+                  <View style={styles.btnIconRow}>
+                    <ModernIcon name="edit" size={15} color="#E4E4E7" />
+                    <Text style={styles.secondaryActionText}>{tr('Editar nombres', 'Edit names')}</Text>
+                  </View>
                 </TouchableOpacity>
               </View>
             </>
@@ -289,19 +320,22 @@ export default function AlternativeGameModesView({
   // Name Roulette Mode
   return (
     <ScrollView contentContainerStyle={styles.scrollCenter} showsVerticalScrollIndicator={false}>
-      <View style={[styles.panel, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
-        <Text style={styles.modeKicker}>🎡 RULETA DE NOMBRES</Text>
-        <Text style={styles.panelTitle}>¿Quién será elegido?</Text>
+      <View style={[styles.panel, { backgroundColor: theme.colors.cardBackground }]}>
+        <Text style={styles.modeKicker}>{tr('Ruleta de nombres', 'Name roulette')}</Text>
+        <Text style={styles.panelTitle}>{tr('¿Quién será elegido?', 'Who gets picked?')}</Text>
         <Text style={styles.panelSub}>
-          Ideal para jugar desde la mesa o computadora sin poner varios dedos a la vez.
+          {tr(
+            'Ideal para jugar desde la mesa o computadora sin poner varios dedos a la vez.',
+            'Great for tabletop or desktop play without placing fingers on screen.'
+          )}
         </Text>
 
         {/* Quick add player */}
         <View style={styles.addRow}>
           <TextInput
             style={styles.addInput}
-            placeholder="Agregar jugador (ej. Sofía)"
-            placeholderTextColor="rgba(255,255,255,0.45)"
+            placeholder={tr('Agregar jugador (ej. Sofía)', 'Add player (e.g. Alex)')}
+            placeholderTextColor="#71717A"
             value={newName}
             onChangeText={setNewName}
             onSubmitEditing={handleAddRoulettePlayer}
@@ -312,7 +346,10 @@ export default function AlternativeGameModesView({
             onPress={handleAddRoulettePlayer}
             disabled={isSpinning}
           >
-            <Text style={styles.addBtnText}>+ Añadir</Text>
+            <View style={styles.btnIconRow}>
+              <ModernIcon name="plus" size={15} color="#FFFFFF" />
+              <Text style={styles.addBtnText}>{tr('Añadir', 'Add')}</Text>
+            </View>
           </TouchableOpacity>
         </View>
 
@@ -328,23 +365,23 @@ export default function AlternativeGameModesView({
                 style={[
                   styles.rosterChip,
                   {
-                    borderColor: isHighlighted ? '#fff' : color,
-                    backgroundColor: isHighlighted ? color : 'rgba(255,255,255,0.06)',
+                    borderColor: isHighlighted ? '#FFFFFF' : 'rgba(255,255,255,0.12)',
+                    backgroundColor: isHighlighted ? color : '#000000',
                     transform: [{ scale: isHighlighted ? pulseAnim : 1 }],
                   },
                 ]}
               >
-                <View style={[styles.chipDot, { backgroundColor: isHighlighted ? '#fff' : color }]} />
-                <Text style={[styles.chipName, isHighlighted && { color: '#fff', fontWeight: '900' }]} numberOfLines={1}>
+                <View style={[styles.chipDot, { backgroundColor: isHighlighted ? '#FFFFFF' : color }]} />
+                <Text style={[styles.chipName, isHighlighted && { color: '#FFFFFF', fontWeight: '800' }]} numberOfLines={1}>
                   {name}
                 </Text>
                 {canDelete && !isSpinning && (
                   <TouchableOpacity
                     onPress={() => handleRemoveRoulettePlayer(idx)}
                     style={styles.chipRemove}
-                    accessibilityLabel={`Eliminar ${name}`}
+                    accessibilityLabel={tr(`Eliminar ${name}`, `Remove ${name}`)}
                   >
-                    <Text style={styles.chipRemoveText}>✕</Text>
+                    <ModernIcon name="x" size={13} color="#71717A" />
                   </TouchableOpacity>
                 )}
               </Animated.View>
@@ -354,7 +391,10 @@ export default function AlternativeGameModesView({
 
         {customNames.length < 2 && (
           <Text style={styles.defaultHint}>
-            Usando nombres de ejemplo. Añade al menos 2 nombres reales arriba para personalizar.
+            {tr(
+              'Usando nombres de ejemplo. Añade al menos 2 nombres reales arriba.',
+              'Using sample names. Add at least 2 real names above to personalize.'
+            )}
           </Text>
         )}
 
@@ -362,7 +402,7 @@ export default function AlternativeGameModesView({
           style={[styles.primaryActionWrap, isSpinning && { opacity: 0.7 }]}
           onPress={startRouletteSpin}
           disabled={isSpinning}
-          activeOpacity={0.88}
+          activeOpacity={0.86}
         >
           <LinearGradient
             colors={theme.colors.gradients.primary}
@@ -370,9 +410,12 @@ export default function AlternativeGameModesView({
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
           >
-            <Text style={styles.primaryActionText}>
-              {isSpinning ? '🎡 Girando ruleta...' : '🎡 Girar Ruleta'}
-            </Text>
+            <View style={styles.btnIconRow}>
+              <ModernIcon name="refresh" size={17} color="#FFFFFF" />
+              <Text style={styles.primaryActionText}>
+                {isSpinning ? tr('Girando ruleta...', 'Spinning...') : tr('Girar Ruleta', 'Spin Wheel')}
+              </Text>
+            </View>
           </LinearGradient>
         </TouchableOpacity>
       </View>
@@ -393,30 +436,31 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 540,
     borderRadius: 24,
-    padding: 22,
-    borderWidth: 1.5,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
     alignItems: 'center',
   },
   modeKicker: {
-    color: 'rgba(255,255,255,0.72)',
+    color: '#A1A1AA',
     fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1,
-    marginBottom: 6,
+    fontWeight: '600',
+    marginBottom: 4,
   },
   panelTitle: {
-    color: '#fff',
-    fontSize: 26,
-    fontWeight: '900',
+    color: '#FFFFFF',
+    fontSize: 25,
+    fontWeight: '800',
+    letterSpacing: -0.5,
     textAlign: 'center',
     marginBottom: 6,
   },
   panelSub: {
-    color: 'rgba(255,255,255,0.68)',
-    fontSize: 13,
+    color: '#A1A1AA',
+    fontSize: 13.5,
     textAlign: 'center',
     lineHeight: 19,
-    marginBottom: 18,
+    marginBottom: 20,
   },
   versusRow: {
     flexDirection: 'row',
@@ -424,50 +468,59 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 12,
     width: '100%',
-    marginVertical: 14,
+    marginVertical: 16,
   },
   partnerCard: {
     flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: '#000000',
     borderRadius: 18,
-    padding: 14,
+    padding: 16,
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
   },
   avatarCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 10,
   },
   avatarLetter: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: '900',
-  },
-  partnerName: {
-    color: '#fff',
-    fontSize: 16,
+    color: '#FFFFFF',
+    fontSize: 22,
     fontWeight: '800',
   },
+  partnerName: {
+    color: '#FFFFFF',
+    fontSize: 15.5,
+    fontWeight: '700',
+  },
   partnerRole: {
-    color: 'rgba(255,255,255,0.7)',
+    color: '#A1A1AA',
     fontSize: 12,
     marginTop: 3,
-    fontWeight: '600',
+    fontWeight: '500',
   },
-  versusHeart: {
-    fontSize: 28,
+  versusHeartWrap: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   turnBanner: {
-    color: 'rgba(255,255,255,0.86)',
-    fontSize: 15,
+    color: '#D4D4D8',
+    fontSize: 14.5,
     textAlign: 'center',
     marginBottom: 18,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   editCoupleBox: {
     width: '100%',
@@ -475,22 +528,24 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   input: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    color: '#fff',
+    backgroundColor: '#000000',
+    color: '#FFFFFF',
     borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 13,
     fontSize: 15,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   saveBtn: {
     paddingVertical: 14,
     borderRadius: 14,
     alignItems: 'center',
+    minHeight: 48,
+    justifyContent: 'center',
   },
   saveBtnText: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
   },
@@ -506,10 +561,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primaryActionText: {
-    color: '#fff',
-    fontSize: 17,
-    fontWeight: '900',
-    letterSpacing: 0.4,
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
   secondaryRow: {
     flexDirection: 'row',
@@ -518,9 +573,9 @@ const styles = StyleSheet.create({
   },
   secondaryActionBtn: {
     flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: '#000000',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     borderRadius: 14,
     paddingVertical: 12,
     alignItems: 'center',
@@ -528,7 +583,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   secondaryActionText: {
-    color: '#fff',
+    color: '#E4E4E7',
     fontSize: 13,
     fontWeight: '700',
   },
@@ -540,31 +595,31 @@ const styles = StyleSheet.create({
   },
   addInput: {
     flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: '#000000',
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 11,
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   addBtn: {
     borderRadius: 14,
-    paddingHorizontal: 14,
+    paddingHorizontal: 15,
     justifyContent: 'center',
     alignItems: 'center',
     minHeight: 44,
   },
   addBtnText: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '800',
   },
   rosterGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 8,
     justifyContent: 'center',
     width: '100%',
     marginBottom: 16,
@@ -575,30 +630,30 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 16,
-    borderWidth: 1.5,
+    borderRadius: 14,
+    borderWidth: 1,
   },
   chipDot: {
-    width: 10,
-    height: 10,
+    width: 9,
+    height: 9,
     borderRadius: 5,
   },
   chipName: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     maxWidth: 130,
   },
   chipRemove: {
     paddingLeft: 4,
   },
   chipRemoveText: {
-    color: 'rgba(255,255,255,0.6)',
+    color: '#71717A',
     fontSize: 12,
     fontWeight: '800',
   },
   defaultHint: {
-    color: 'rgba(255,255,255,0.55)',
+    color: '#71717A',
     fontSize: 12,
     textAlign: 'center',
     marginBottom: 14,

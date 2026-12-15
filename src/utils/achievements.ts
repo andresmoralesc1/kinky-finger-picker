@@ -1,4 +1,4 @@
-import { Achievement, AchievementCategory, AchievementRarity, UserProgress, IntensityLevel, QuestionCategory } from '../types';
+import { Achievement, AchievementCategory, AchievementRarity, UserProgress, IntensityLevel, QuestionCategory, Language } from '../types';
 
 // Define all achievements
 export const ACHIEVEMENTS: Omit<Achievement, 'progress' | 'unlocked' | 'unlockedAt'>[] = [
@@ -340,4 +340,35 @@ export function getRarityGlow(rarity: AchievementRarity): string {
     case 'epic': return 'rgba(163, 53, 238, 0.6)';
     case 'legendary': return 'rgba(255, 128, 0, 0.8)';
   }
+}
+
+const ACHIEVEMENT_TRANSLATIONS_EN: Record<string, { title: string; description: string }> = {
+  first_blood: { title: 'First Spark', description: 'Complete your very first dare' },
+  party_starter: { title: 'Life of the Party', description: 'Play 10 rounds' },
+  party_animal: { title: 'Party Animal', description: 'Play 50 rounds' },
+  legend: { title: 'Legend', description: 'Play 100 rounds' },
+  immortal: { title: 'Immortal', description: 'Play 500 rounds' },
+  dare_devil: { title: 'Daredevil', description: 'Complete 10 dares without skipping any' },
+  lucky_one: { title: 'The Chosen One', description: 'Be selected 20 times' },
+  brave_soul: { title: 'Fearless Soul', description: 'Complete a dare on Extreme level' },
+  speed_demon: { title: 'Speed Demon', description: 'Complete a dare in under 10 seconds' },
+  unstoppable: { title: 'Unstoppable', description: 'Complete 5 consecutive dares without skipping' },
+  explorer: { title: 'Explorer', description: 'Play across 3 different intensity levels' },
+  versatile: { title: 'Versatile', description: 'Answer prompts from every category' },
+  social_butterfly: { title: 'Social Butterfly', description: 'Share 5 moments' },
+  influencer: { title: 'Influencer', description: 'Share 20 moments' },
+  no_mercy: { title: 'No Mercy', description: 'Finish a session with zero skips' },
+  marathon_player: { title: 'Marathon Player', description: 'Play 30 or more rounds in a single session' },
+  comeback_king: { title: 'Comeback King', description: 'Be selected 3 times in a row' },
+  ultimate_champion: { title: 'Ultimate Champion', description: 'Reach Level 10' },
+};
+
+export function getLocalizedAchievement(
+  achievement: Pick<Achievement, 'id' | 'title' | 'description'>,
+  lang: Language
+): { title: string; description: string } {
+  if (lang === 'en' && ACHIEVEMENT_TRANSLATIONS_EN[achievement.id]) {
+    return ACHIEVEMENT_TRANSLATIONS_EN[achievement.id];
+  }
+  return { title: achievement.title, description: achievement.description };
 }

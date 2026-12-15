@@ -1,43 +1,53 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, Animated, ScrollView, useWindowDimensions, Platform } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Animated,
+  ScrollView,
+  useWindowDimensions,
+  Platform,
+} from 'react-native';
 import { GameMode, IntensityLevel } from '../types';
 import AccessibleTouchable from '../components/AccessibleTouchable';
 import RainbowHeroTitle from '../components/RainbowHeroTitle';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { WarpDesignCard, buildModeWarpCards } from '../components/ui/WarpCarousel';
+import { OpticAmbientGlow, OpticMeshCard, OPTIC_TONES } from '../components/ui/OpticSurface';
+import { ModernIcon, ModernIconName } from '../components/ui/ModernIcon';
 import { useTheme } from '../context/ThemeContext';
-
-const MODE_LABELS: Record<GameMode, string> = {
-  hetero: 'Hetero',
-  gay: 'Gay',
-  lesbian: 'Lesbiana',
-  couple: 'Solo Pareja',
-  roulette: 'Ruleta',
-};
-
-const LEVEL_LABELS: Record<IntensityLevel, string> = {
-  love: 'Enamorarse',
-  mild: 'Suave',
-  spicy: 'Picante',
-  extreme: 'Extremo',
-};
+import { useLanguage } from '../context/LanguageContext';
 
 interface Props {
   onSelectMode: (mode: GameMode) => void;
   onQuickPlay?: () => void;
   onQuickLove?: () => void;
+  onQuickLevel?: (level: IntensityLevel) => void;
   onOpenSettings?: () => void;
   onOpenStats?: () => void;
   onOpenAchievements?: () => void;
   onOpenDailyChallenges?: () => void;
   onOpenThemes?: () => void;
   onOpenTutorial?: () => void;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
   userLevel?: number;
   lastMode?: GameMode;
   lastLevel?: IntensityLevel;
   dailyCompletedCount?: number;
   dailyTotalCount?: number;
 }
+
+const MODE_ORDER: GameMode[] = ['hetero', 'gay', 'lesbian', 'couple', 'roulette'];
+
+const MODE_GLOWS: Record<GameMode, string> = {
+  hetero: '#E84396',
+  gay: '#12B0E8',
+  lesbian: '#A855F7',
+  couple: '#EC4899',
+  roulette: '#F59E0B',
+};
 
 export default function ModeSelectionScreen({
   onSelectMode,
@@ -49,6 +59,8 @@ export default function ModeSelectionScreen({
   onOpenDailyChallenges,
   onOpenThemes,
   onOpenTutorial,
+  soundEnabled = true,
+  onToggleSound,
   userLevel = 1,
   lastMode,
   lastLevel,
@@ -57,11 +69,40 @@ export default function ModeSelectionScreen({
 }: Props) {
   const { width } = useWindowDimensions();
   const { theme } = useTheme();
-  const isCompact = width < 420;
-  const isWide = width >= 920;
+  const { lang, toggleLang, tr } = useLanguage();
+  const isFiveCol = width >= 960;
+  const isTablet = width >= 600 && width < 960;
+  const isWide = width >= 680;
   const logoScale = React.useRef(new Animated.Value(1)).current;
 
-  const quickPlaySubtitle = `${MODE_LABELS[lastMode || 'hetero']} • ${LEVEL_LABELS[lastLevel || 'mild']}`;
+  const [focusedMode, setFocusedMode] = useState<GameMode>(lastMode || 'hetero');
+  const modeCards = useMemo(() => buildModeWarpCards(lang), [lang]);
+  const activeGlow = MODE_GLOWS[focusedMode] || '#E84396';
+
+  const modeLabels: Record<GameMode, string> = {
+    hetero: tr('Hetero', 'Mixed'),
+    gay: 'Gay',
+    lesbian: tr('Lesbiana', 'Lesbian'),
+    couple: tr('Solo Pareja', 'Couples Only'),
+    roulette: tr('Ruleta', 'Roulette'),
+  };
+
+  const modeAccessibilityLabels: Record<GameMode, string> = {
+    hetero: tr('Modo Hetero', 'Mixed Mode'),
+    gay: tr('Modo Gay', 'Gay Mode'),
+    lesbian: tr('Modo Lesbiana', 'Lesbian Mode'),
+    couple: tr('Modo Solo Pareja', 'Couples Only Mode'),
+    roulette: tr('Modo Ruleta de Nombres', 'Name Roulette Mode'),
+  };
+
+  const levelLabels: Record<IntensityLevel, string> = {
+    love: tr('Enamorarse', 'Fall in Love'),
+    mild: tr('Suave', 'Mild'),
+    spicy: tr('Picante', 'Spicy'),
+    extreme: tr('Extremo', 'Extreme'),
+  };
+
+  const quickPlaySubtitle = `${modeLabels[lastMode || 'hetero']} • ${levelLabels[lastLevel || 'mild']}`;
 
   React.useEffect(() => {
     if (process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
@@ -69,329 +110,298 @@ export default function ModeSelectionScreen({
     const pulseAnimation = Animated.loop(
       Animated.sequence([
         Animated.timing(logoScale, {
-          toValue: 1.05,
-          duration: 900,
+          toValue: 1.035,
+          duration: 1600,
           useNativeDriver: useNative,
         }),
         Animated.timing(logoScale, {
           toValue: 1,
-          duration: 900,
+          duration: 1600,
           useNativeDriver: useNative,
         }),
       ])
     );
     pulseAnimation.start();
     return () => pulseAnimation.stop();
-  }, []);
+  }, [logoScale]);
 
-  const heroAndActions = (
-    <View style={[styles.leftColumn, isWide && styles.leftColumnWide]}>
-      {/* Brand Header */}
-      <View style={[styles.heroSection, isWide && styles.heroSectionWide]}>
-        <Animated.Image
-          source={require('../../assets/logo.png')}
-          style={[styles.logo, isWide && styles.logoWide, { transform: [{ scale: logoScale }] }]}
-          resizeMode="contain"
-        />
-        <View style={styles.titleContainer}>
-          <RainbowHeroTitle
-            title="Kinky Finger Picker"
-            tagline="Pon tus dedos en la pantalla, rompe el hielo o conéctate más profundo"
-          />
-        </View>
-      </View>
-
-      {/* Primary CTA: Quick Play */}
-      {onQuickPlay && (
-        <TouchableOpacity
-          onPress={onQuickPlay}
-          activeOpacity={0.88}
-          accessibilityRole="button"
-          accessibilityLabel="Partida Rápida"
-          accessibilityHint={`Inicia una partida inmediata en modo ${quickPlaySubtitle}`}
-          style={[styles.quickPlayTouchable, { shadowColor: theme.colors.primary }]}
-        >
-          <LinearGradient
-            colors={theme.colors.gradients.primary}
-            style={styles.quickPlayGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-          >
-            <Text style={styles.quickPlayEmoji}>⚡</Text>
-            <View style={styles.quickPlayTextGroup}>
-              <Text style={styles.quickPlayTitle}>PARTIDA RÁPIDA</Text>
-              <Text style={styles.quickPlaySub}>{quickPlaySubtitle}</Text>
-            </View>
-            <Text style={styles.quickPlayArrow}>→</Text>
-          </LinearGradient>
-        </TouchableOpacity>
-      )}
-
-      {/* Featured Experience: Enamorarse */}
-      {onQuickLove && (
-        <TouchableOpacity
-          onPress={onQuickLove}
-          activeOpacity={0.88}
-          accessibilityRole="button"
-          accessibilityLabel="Cita para Enamorarse"
-          accessibilityHint="Inicia el modo pareja en nivel Enamorarse con 3 bloques progresivos de conexión"
-          style={styles.loveBannerTouchable}
-        >
-          <LinearGradient
-            colors={['rgba(255, 117, 160, 0.24)', 'rgba(136, 14, 79, 0.34)'] as const}
-            style={styles.loveBannerGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <Text style={styles.loveBannerEmoji}>💞</Text>
-            <View style={styles.loveBannerTextWrap}>
-              <Text style={styles.loveBannerEyebrow}>NUEVO NIVEL · 36+ PREGUNTAS</Text>
-              <Text style={styles.loveBannerTitle}>Cita para Enamorarse</Text>
-              <Text style={styles.loveBannerSub}>
-                3 bloques progresivos para conocerse de verdad (1 vs 1)
-              </Text>
-            </View>
-            <Text style={styles.loveBannerArrow}>→</Text>
-          </LinearGradient>
-        </TouchableOpacity>
-      )}
-
-      {isWide && <PWAInstallButton />}
-    </View>
-  );
-
-  const modesPanel = (
-    <View style={[styles.rightColumn, isWide && styles.rightColumnWide]}>
-      {/* Section Divider: Tactile Finger Modes */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Selector táctil (2 a 10 dedos)</Text>
-        <Text style={styles.sectionStep}>Paso 1 de 2</Text>
-      </View>
-
-      {/* Classic 3 Modes */}
-      <View style={[styles.modesGrid, isCompact && styles.modesGridCompact]}>
-        <TouchableOpacity
-          style={[styles.gridCard, { shadowColor: theme.colors.primary }]}
-          onPress={() => onSelectMode('hetero')}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-          accessibilityLabel="Modo Hetero"
-          accessibilityHint="Modo mixto con pantalla dividida para mujeres y hombres"
-        >
-          <LinearGradient
-            colors={theme.colors.gradients.primary}
-            style={styles.cardGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <Text style={styles.cardEmoji}>♀️♂️</Text>
-            <Text style={styles.cardTitle}>Hetero</Text>
-            <Text style={styles.cardSub}>Pantalla dividida</Text>
-          </LinearGradient>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.gridCard, { shadowColor: theme.colors.secondary }]}
-          onPress={() => onSelectMode('gay')}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-          accessibilityLabel="Modo Gay"
-          accessibilityHint="Modo completo para chicos"
-        >
-          <LinearGradient
-            colors={theme.colors.gradients.secondary}
-            style={styles.cardGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <Text style={styles.cardEmoji}>♂️♂️</Text>
-            <Text style={styles.cardTitle}>Gay</Text>
-            <Text style={styles.cardSub}>Solo chicos</Text>
-          </LinearGradient>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.gridCard, { shadowColor: theme.colors.accent }]}
-          onPress={() => onSelectMode('lesbian')}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-          accessibilityLabel="Modo Lesbiana"
-          accessibilityHint="Modo completo para chicas"
-        >
-          <LinearGradient
-            colors={theme.colors.gradients.accent}
-            style={styles.cardGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <Text style={styles.cardEmoji}>♀️♀️</Text>
-            <Text style={styles.cardTitle}>Lesbiana</Text>
-            <Text style={styles.cardSub}>Solo chicas</Text>
-          </LinearGradient>
-        </TouchableOpacity>
-      </View>
-
-      {/* Alternative Modes: Couple 1v1 & Name Roulette */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Otras formas de jugar</Text>
-      </View>
-
-      <View style={[styles.specialModesRow, isCompact && styles.modesGridCompact]}>
-        <TouchableOpacity
-          style={[styles.specialCard, { borderColor: theme.colors.borderColor }]}
-          onPress={() => onSelectMode('couple')}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-          accessibilityLabel="Modo Solo Pareja"
-          accessibilityHint="Turnos alternados 1 contra 1 para dos personas"
-        >
-          <LinearGradient
-            colors={['#251120', '#140A14'] as const}
-            style={styles.specialCardGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <Text style={styles.specialEmoji}>💘</Text>
-            <View style={styles.specialTextWrap}>
-              <Text style={styles.specialTitle}>Solo Pareja</Text>
-              <Text style={styles.specialSub}>Turnos 1 vs 1 para dos</Text>
-            </View>
-          </LinearGradient>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.specialCard, { borderColor: theme.colors.borderColor }]}
-          onPress={() => onSelectMode('roulette')}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-          accessibilityLabel="Modo Ruleta de Nombres"
-          accessibilityHint="Gira la ruleta con los nombres del grupo sin poner dedos"
-        >
-          <LinearGradient
-            colors={['#121A2A', '#0B101B'] as const}
-            style={styles.specialCardGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <Text style={styles.specialEmoji}>🎡</Text>
-            <View style={styles.specialTextWrap}>
-              <Text style={styles.specialTitle}>Ruleta de Nombres</Text>
-              <Text style={styles.specialSub}>Sin dedos · ideal mesa/PC</Text>
-            </View>
-          </LinearGradient>
-        </TouchableOpacity>
-      </View>
-
-      {!isWide && <PWAInstallButton />}
-    </View>
-  );
+  const footerItems: Array<{
+    key: string;
+    icon: ModernIconName;
+    label: string;
+    accessibilityLabel: string;
+    accessibilityHint: string;
+    onPress?: () => void;
+    badge?: string;
+  }> = [
+    ...(onOpenDailyChallenges
+      ? [
+          {
+            key: 'daily',
+            icon: 'target' as ModernIconName,
+            label: tr('Desafíos', 'Daily'),
+            accessibilityLabel: tr('Desafíos diarios', 'Daily challenges'),
+            accessibilityHint: tr('Ver tus desafíos diarios y recompensas', 'View your daily challenges and rewards'),
+            onPress: onOpenDailyChallenges,
+            badge: dailyTotalCount > 0 ? `${dailyCompletedCount}/${dailyTotalCount}` : undefined,
+          },
+        ]
+      : []),
+    ...(onOpenAchievements
+      ? [
+          {
+            key: 'achievements',
+            icon: 'trophy' as ModernIconName,
+            label: tr('Logros', 'Awards'),
+            accessibilityLabel: tr('Logros', 'Achievements'),
+            accessibilityHint: tr('Ver tus logros desbloqueados', 'View unlocked achievements'),
+            onPress: onOpenAchievements,
+          },
+        ]
+      : []),
+    ...(onOpenStats
+      ? [
+          {
+            key: 'stats',
+            icon: 'bar-chart' as ModernIconName,
+            label: tr('Stats', 'Stats'),
+            accessibilityLabel: tr('Estadísticas', 'Stats'),
+            accessibilityHint: tr('Ver tus estadísticas de juego', 'View your game stats'),
+            onPress: onOpenStats,
+          },
+        ]
+      : []),
+    ...(onOpenThemes
+      ? [
+          {
+            key: 'themes',
+            icon: 'palette' as ModernIconName,
+            label: tr('Temas', 'Themes'),
+            accessibilityLabel: tr('Temas visuales', 'Visual themes'),
+            accessibilityHint: tr('Personaliza los colores de la aplicación', 'Customize app colors'),
+            onPress: onOpenThemes,
+          },
+        ]
+      : []),
+    ...(onOpenTutorial
+      ? [
+          {
+            key: 'tutorial',
+            icon: 'help' as ModernIconName,
+            label: tr('Guía', 'Guide'),
+            accessibilityLabel: tr('Cómo jugar', 'How to play'),
+            accessibilityHint: tr('Abre la guía rápida del juego', 'Open quick game guide'),
+            onPress: onOpenTutorial,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      {/* Full-screen Background: Tacón Rojo */}
-      <Image
-        source={require('../../assets/red-heel.jpg')}
-        style={styles.backgroundImage}
-        resizeMode="cover"
-      />
-      {/* Dark Vignette & Gradient Overlay for high contrast */}
-      <LinearGradient
-        colors={[
-          'rgba(5, 0, 4, 0.74)',
-          'rgba(14, 0, 8, 0.86)',
-          'rgba(5, 0, 4, 0.95)',
-        ] as const}
-        style={styles.backgroundOverlay}
-      />
+      <OpticAmbientGlow color={activeGlow} intensity={0.22} />
 
       <ScrollView
         style={styles.scrollWrapper}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={[styles.cardWrapper, isWide && styles.cardWrapperWide]}>
-          {/* Top Bar: Clean metadata left, 44px Action Icons right */}
+        <View style={styles.pageShell}>
+          {/* Focused Single-Row Top Bar: Brand + ONLY 3 Immediate Transparent Vector Controls (44px hitboxes) */}
           <View style={styles.topBar}>
-            <Text style={styles.metaText}>
-              18+ Fiesta  ·  Nivel {userLevel}
-              {dailyTotalCount > 0 ? `  ·  ${dailyCompletedCount}/${dailyTotalCount} retos hoy` : ''}
-            </Text>
+            <View style={styles.brandMini}>
+              <Animated.Image
+                source={require('../../assets/logo.png')}
+                style={[styles.logo, { transform: [{ scale: logoScale }] }]}
+                resizeMode="cover"
+              />
+              <Text style={styles.metaText} numberOfLines={1}>
+                {tr(`18+  ·  Nivel ${userLevel}`, `18+  ·  Level ${userLevel}`)}
+              </Text>
+            </View>
 
-            <View style={styles.headerButtons}>
-              {onOpenThemes && (
-                <AccessibleTouchable
-                  style={[styles.iconButton, { borderColor: theme.colors.borderColor }]}
-                  onPress={onOpenThemes}
-                  accessibilityLabel="Temas visuales"
-                  accessibilityHint="Personaliza los colores de la aplicación"
+            <View style={styles.headerActions}>
+              <TouchableOpacity
+                style={styles.ghostLangBtn}
+                onPress={toggleLang}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={tr('Cambiar idioma a inglés', 'Switch language to Spanish')}
+              >
+                <ModernIcon name="globe" size={18} color="#D4D4D8" strokeWidth={1.7} />
+                <Text style={styles.ghostLangText}>{lang === 'es' ? 'ES' : 'EN'}</Text>
+              </TouchableOpacity>
+
+              {onToggleSound && (
+                <TouchableOpacity
+                  style={styles.ghostIconBtn}
+                  onPress={onToggleSound}
+                  activeOpacity={0.7}
                   accessibilityRole="button"
+                  accessibilityLabel={
+                    soundEnabled
+                      ? tr('Silenciar sonido', 'Mute audio')
+                      : tr('Activar sonido', 'Unmute audio')
+                  }
                 >
-                  <Text style={styles.iconButtonText}>🎨</Text>
-                </AccessibleTouchable>
+                  <ModernIcon
+                    name={soundEnabled ? 'volume-on' : 'volume-off'}
+                    size={20}
+                    color={soundEnabled ? '#E4E4E7' : '#FF4D5A'}
+                    strokeWidth={1.75}
+                  />
+                </TouchableOpacity>
               )}
-              {onOpenTutorial && (
-                <AccessibleTouchable
-                  style={styles.iconButton}
-                  onPress={onOpenTutorial}
-                  accessibilityLabel="Cómo jugar"
-                  accessibilityHint="Abre la guía rápida del juego"
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.iconButtonText}>❓</Text>
-                </AccessibleTouchable>
-              )}
-              {onOpenDailyChallenges && (
-                <AccessibleTouchable
-                  style={styles.iconButton}
-                  onPress={onOpenDailyChallenges}
-                  accessibilityLabel="Desafíos diarios"
-                  accessibilityHint="Ver tus desafíos diarios y recompensas"
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.iconButtonText}>🎯</Text>
-                </AccessibleTouchable>
-              )}
-              {onOpenAchievements && (
-                <AccessibleTouchable
-                  style={styles.iconButton}
-                  onPress={onOpenAchievements}
-                  accessibilityLabel="Logros"
-                  accessibilityHint="Ver tus logros desbloqueados"
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.iconButtonText}>🏆</Text>
-                </AccessibleTouchable>
-              )}
-              {onOpenStats && (
-                <AccessibleTouchable
-                  style={styles.iconButton}
-                  onPress={onOpenStats}
-                  accessibilityLabel="Estadísticas"
-                  accessibilityHint="Ver tus estadísticas de juego"
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.iconButtonText}>📊</Text>
-                </AccessibleTouchable>
-              )}
+
               {onOpenSettings && (
                 <AccessibleTouchable
-                  style={styles.iconButton}
+                  style={styles.ghostIconBtn}
                   onPress={onOpenSettings}
-                  accessibilityLabel="Ajustes"
-                  accessibilityHint="Abrir ajustes para personalizar el juego"
+                  accessibilityLabel={tr('Ajustes', 'Settings')}
+                  accessibilityHint={tr('Abrir ajustes para personalizar el juego', 'Open settings to customize the game')}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.iconButtonText}>⚙️</Text>
+                  <ModernIcon name="settings" size={20} color="#E4E4E7" strokeWidth={1.75} />
                 </AccessibleTouchable>
               )}
             </View>
           </View>
 
-          {/* Responsive Body: 2 columns on desktop, single thumb-friendly column on mobile */}
-          <View style={[styles.mainBody, isWide && styles.mainBodyWide]}>
-            {heroAndActions}
-            {modesPanel}
+          <View style={styles.headerHairline} />
+
+          {/* Compact Editorial Hero */}
+          <View style={styles.heroCenterBlock}>
+            <RainbowHeroTitle
+              title="Kinky Finger Picker"
+              tagline={tr(
+                'Elige un modo o empieza al instante.',
+                'Pick a mode or jump straight in.'
+              )}
+              align="center"
+            />
           </View>
+
+          {/* Immediate Above-the-Fold Shortcuts: Quick Play & Fall in Love */}
+          {(onQuickPlay || onQuickLove) && (
+            <View style={[styles.featuredRow, !isWide && styles.stackCol]}>
+              {onQuickPlay && (
+                <TouchableOpacity
+                  onPress={onQuickPlay}
+                  activeOpacity={0.86}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Partida Rápida', 'Quick Play')}
+                  accessibilityHint={tr(
+                    `Inicia una partida inmediata en modo ${quickPlaySubtitle}`,
+                    `Start an instant game in ${quickPlaySubtitle}`
+                  )}
+                  style={styles.flexHalf}
+                >
+                  <OpticMeshCard tone="extreme" contentStyle={styles.shortcutInner}>
+                    <View style={styles.shortcutLeft}>
+                      <ModernIcon name="zap" size={20} color={OPTIC_TONES.extreme.accent} strokeWidth={1.85} />
+                      <View style={styles.shortcutTextCol}>
+                        <Text style={styles.shortcutTitle} numberOfLines={1}>
+                          {tr('PARTIDA RÁPIDA', 'QUICK PLAY')}
+                        </Text>
+                        <Text style={styles.shortcutSub} numberOfLines={1}>
+                          {quickPlaySubtitle}
+                        </Text>
+                      </View>
+                    </View>
+                    <ModernIcon name="arrow-right" size={18} color={OPTIC_TONES.extreme.accent} strokeWidth={1.9} />
+                  </OpticMeshCard>
+                </TouchableOpacity>
+              )}
+
+              {onQuickLove && (
+                <TouchableOpacity
+                  onPress={onQuickLove}
+                  activeOpacity={0.86}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Cita para Enamorarse', 'Fall in Love Date')}
+                  accessibilityHint={tr(
+                    'Inicia el modo pareja en nivel Enamorarse con 3 bloques progresivos de conexión',
+                    'Start couples mode on Fall in Love level with 3 progressive connection blocks'
+                  )}
+                  style={styles.flexHalf}
+                >
+                  <OpticMeshCard tone="love" contentStyle={styles.shortcutInner}>
+                    <View style={styles.shortcutLeft}>
+                      <ModernIcon name="heart" size={20} color={OPTIC_TONES.love.accent} strokeWidth={1.85} />
+                      <View style={styles.shortcutTextCol}>
+                        <Text style={styles.shortcutTitle} numberOfLines={1}>
+                          {tr('Cita para Enamorarse', 'Fall in Love Date')}
+                        </Text>
+                        <Text style={styles.shortcutSub} numberOfLines={1}>
+                          {tr('Conexión profunda · 25° · 1 vs 1', 'Deep connection · 25° · 1 vs 1')}
+                        </Text>
+                      </View>
+                    </View>
+                    <ModernIcon name="arrow-right" size={18} color={OPTIC_TONES.love.accent} strokeWidth={1.9} />
+                  </OpticMeshCard>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
+          {/* Symmetrical 5-Mode Luminous Grid (5-col desktop · 3+2 tablet · 2x2 + panoramic banner mobile) */}
+          <View style={styles.cardsSection}>
+            <View style={styles.cardsGrid}>
+              {modeCards.map((card, idx) => {
+                const mode = (card.id as GameMode) || MODE_ORDER[idx] || 'hetero';
+                const isMobileBanner = !isFiveCol && !isTablet && idx === modeCards.length - 1;
+                const isTabletBottomRow = isTablet && idx >= 3;
+                const slotStyle = isFiveCol
+                  ? styles.cardSlotFive
+                  : isTablet
+                  ? isTabletBottomRow
+                    ? styles.cardSlotHalf
+                    : styles.cardSlotThree
+                  : isMobileBanner
+                  ? styles.cardSlotFull
+                  : styles.cardSlotTwo;
+
+                return (
+                  <View key={mode} style={slotStyle}>
+                    <WarpDesignCard
+                      card={card}
+                      layout={isMobileBanner || isTabletBottomRow ? 'banner' : 'card'}
+                      showCenterMetric={false}
+                      selected={lastMode === mode}
+                      selectedLabel={tr('Último', 'Last')}
+                      onHoverIn={() => setFocusedMode(mode)}
+                      onPress={() => onSelectMode(mode)}
+                      accessibilityLabel={modeAccessibilityLabels[mode]}
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Clean Labeled Bottom Navigation Bar with Transparent Modern Vector Icons */}
+          {footerItems.length > 0 && (
+            <View style={styles.utilityDock}>
+              {footerItems.map((item) => (
+                <AccessibleTouchable
+                  key={item.key}
+                  style={styles.utilityDockItem}
+                  onPress={item.onPress}
+                  accessibilityLabel={item.accessibilityLabel}
+                  accessibilityHint={item.accessibilityHint}
+                  accessibilityRole="button"
+                >
+                  <ModernIcon name={item.icon} size={19} color="#D4D4D8" strokeWidth={1.7} />
+                  <Text style={styles.utilityDockLabel} numberOfLines={1}>
+                    {item.label}
+                    {item.badge ? ` · ${item.badge}` : ''}
+                  </Text>
+                </AccessibleTouchable>
+              ))}
+            </View>
+          )}
+
+          <PWAInstallButton />
         </View>
       </ScrollView>
     </View>
@@ -401,7 +411,7 @@ export default function ModeSelectionScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#050205',
+    backgroundColor: '#000000',
     width: '100%',
   },
   scrollWrapper: {
@@ -410,288 +420,178 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 18,
-    paddingHorizontal: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    paddingBottom: 38,
     minHeight: '100%',
   },
-  cardWrapper: {
+  pageShell: {
     width: '100%',
-    maxWidth: 660,
-    alignItems: 'center',
-  },
-  cardWrapperWide: {
     maxWidth: 1120,
+    alignItems: 'center',
   },
   topBar: {
     width: '100%',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 18,
-    flexWrap: 'wrap',
-    gap: 8,
+    paddingBottom: 10,
+    gap: 12,
   },
-  metaText: {
-    color: 'rgba(255, 255, 255, 0.84)',
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-    fontVariant: ['tabular-nums'],
-  },
-  headerButtons: {
-    flexDirection: 'row',
-    gap: 6,
-    flexWrap: 'wrap',
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.09)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  iconButtonText: {
-    fontSize: 18,
-  },
-  mainBody: {
-    width: '100%',
-  },
-  mainBodyWide: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 28,
-  },
-  leftColumn: {
-    width: '100%',
-  },
-  leftColumnWide: {
-    flex: 1,
-    maxWidth: 460,
-  },
-  rightColumn: {
-    width: '100%',
-  },
-  rightColumnWide: {
-    flex: 1.25,
-  },
-  heroSection: {
+  brandMini: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    marginBottom: 16,
-    width: '100%',
-    paddingHorizontal: 4,
-  },
-  heroSectionWide: {
-    marginBottom: 22,
+    gap: 10,
+    flexShrink: 1,
   },
   logo: {
-    width: 68,
-    height: 68,
+    width: 34,
+    height: 34,
+    borderRadius: 10,
   },
-  logoWide: {
-    width: 82,
-    height: 82,
+  metaText: {
+    color: '#A1A1AA',
+    fontSize: 12.5,
+    fontWeight: '600',
+    letterSpacing: 0.25,
+    fontVariant: ['tabular-nums'],
   },
-  titleContainer: {
-    flex: 1,
-  },
-  backgroundImage: {
-    ...StyleSheet.absoluteFillObject,
-    width: '100%',
-    height: '100%',
-  },
-  backgroundOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    width: '100%',
-    height: '100%',
-  },
-  quickPlayTouchable: {
-    width: '100%',
-    borderRadius: 16,
-    overflow: 'hidden',
-    marginBottom: 12,
-    elevation: 8,
-    shadowColor: '#E50914',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.45,
-    shadowRadius: 10,
-  },
-  quickPlayGradient: {
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 15,
-    paddingHorizontal: 18,
-    gap: 12,
+    gap: 4,
+    flexShrink: 0,
   },
-  quickPlayEmoji: {
-    fontSize: 26,
+  ghostLangBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    backgroundColor: 'transparent',
   },
-  quickPlayTextGroup: {
-    flex: 1,
-  },
-  quickPlayTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#fff',
-    letterSpacing: 0.5,
-  },
-  quickPlaySub: {
+  ghostLangText: {
+    color: '#E4E4E7',
     fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.88)',
-    marginTop: 1,
+    fontWeight: '700',
+    letterSpacing: 0.6,
   },
-  quickPlayArrow: {
-    fontSize: 20,
-    color: '#fff',
-    fontWeight: 'bold',
+  ghostIconBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
   },
-  loveBannerTouchable: {
+  headerHairline: {
     width: '100%',
-    borderRadius: 16,
-    overflow: 'hidden',
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    marginBottom: 16,
+  },
+  heroCenterBlock: {
+    width: '100%',
+    alignItems: 'center',
     marginBottom: 18,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 117, 160, 0.5)',
+    paddingHorizontal: 6,
   },
-  loveBannerGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 13,
-    paddingHorizontal: 16,
-    gap: 12,
-  },
-  loveBannerEmoji: {
-    fontSize: 28,
-  },
-  loveBannerTextWrap: {
-    flex: 1,
-  },
-  loveBannerEyebrow: {
-    color: '#FFB3C6',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-    marginBottom: 2,
-  },
-  loveBannerTitle: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  loveBannerSub: {
-    color: 'rgba(255, 232, 240, 0.82)',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  loveBannerArrow: {
-    color: '#FFB3C6',
-    fontSize: 20,
-    fontWeight: 'bold',
-  },
-  sectionHeader: {
-    width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.78)',
-    letterSpacing: 0.3,
-  },
-  sectionStep: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.5)',
-  },
-  modesGrid: {
+  featuredRow: {
     width: '100%',
     flexDirection: 'row',
     gap: 12,
     marginBottom: 16,
   },
-  modesGridCompact: {
+  stackCol: {
     flexDirection: 'column',
   },
-  gridCard: {
+  flexHalf: {
     flex: 1,
-    minHeight: 124,
-    borderRadius: 18,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-    shadowColor: '#E50914',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 6,
   },
-  cardGradient: {
-    flex: 1,
-    justifyContent: 'center',
+  shortcutInner: {
+    flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    minHeight: 72,
+    gap: 12,
   },
-  cardEmoji: {
-    fontSize: 28,
-    marginBottom: 6,
+  shortcutLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    flex: 1,
   },
-  cardTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#fff',
-    letterSpacing: 0.3,
-    marginBottom: 2,
+  shortcutTextCol: {
+    flex: 1,
+    gap: 2,
   },
-  cardSub: {
-    fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.88)',
-    textAlign: 'center',
+  shortcutTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.3,
+  },
+  shortcutSub: {
+    fontSize: 12.5,
+    color: '#A1A1AA',
     fontWeight: '500',
   },
-  specialModesRow: {
+  cardsSection: {
+    width: '100%',
+    alignItems: 'center',
+    marginBottom: 22,
+  },
+  cardsGrid: {
     width: '100%',
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
     gap: 12,
-    marginBottom: 14,
   },
-  specialCard: {
-    flex: 1,
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    minHeight: 78,
+  cardSlotFive: {
+    width: '18.8%',
+    minWidth: 168,
   },
-  specialCardGradient: {
-    flex: 1,
+  cardSlotThree: {
+    width: '31.8%',
+  },
+  cardSlotHalf: {
+    width: '48.8%',
+  },
+  cardSlotTwo: {
+    width: '48%',
+  },
+  cardSlotFull: {
+    width: '100%',
+  },
+  utilityDock: {
+    width: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    marginBottom: 10,
+  },
+  utilityDockItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
+    justifyContent: 'center',
+    gap: 7,
+    minHeight: 44,
     paddingHorizontal: 14,
-    gap: 12,
+    paddingVertical: 10,
+    backgroundColor: 'transparent',
   },
-  specialEmoji: {
-    fontSize: 28,
-  },
-  specialTextWrap: {
-    flex: 1,
-  },
-  specialTitle: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '800',
-    marginBottom: 2,
-  },
-  specialSub: {
-    color: 'rgba(255, 255, 255, 0.72)',
-    fontSize: 12,
-    fontWeight: '500',
+  utilityDockLabel: {
+    color: '#A1A1AA',
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.1,
   },
 });

@@ -4,155 +4,168 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
+  useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { DailyChallengeProgress } from '../types';
 import { getTotalXPReward } from '../utils/dailyChallenges';
 import DailyChallengeCard from '../components/DailyChallengeCard';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
+import { OpticAmbientGlow, OpticHeader, OpticMeshCard } from '../components/ui/OpticSurface';
+import { ModernIcon } from '../components/ui/ModernIcon';
 
 interface Props {
   challengeProgress: DailyChallengeProgress;
   onBack: () => void;
 }
 
-export default function DailyChallengesScreen({
-  challengeProgress,
-  onBack,
-}: Props) {
+export default function DailyChallengesScreen({ challengeProgress, onBack }: Props) {
+  const { width } = useWindowDimensions();
   const { theme } = useTheme();
-  const completedCount = challengeProgress.challenges.filter(
-    c => c.completed
-  ).length;
+  const { tr } = useLanguage();
+  const isTwoCol = width >= 780;
+
+  const completedCount = challengeProgress.challenges.filter((c) => c.completed).length;
   const totalCount = challengeProgress.challenges.length;
-  const allCompleted = completedCount === totalCount;
+  const allCompleted = completedCount === totalCount && totalCount > 0;
   const totalXP = getTotalXPReward(challengeProgress);
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      {/* Header */}
-      <LinearGradient
-        colors={theme.colors.gradients.primary}
-        style={styles.header}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-      >
-        <TouchableOpacity style={styles.backButton} onPress={onBack}>
-          <Text style={styles.backButtonText}>← Volver</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.headerTitle}>Desafíos Diarios</Text>
-
-        <View style={styles.headerStats}>
-          <Text style={styles.headerStatsText}>
+    <View style={styles.container}>
+      <OpticAmbientGlow color={theme.colors.primary} intensity={0.2} />
+      <OpticHeader
+        title={tr('Desafíos Diarios', 'Daily Challenges')}
+        backLabel={tr('Volver', 'Back')}
+        onBack={onBack}
+        rightSlot={
+          <Text style={[styles.headerCount, { color: theme.colors.primary }]}>
             {completedCount}/{totalCount}
           </Text>
-        </View>
-      </LinearGradient>
+        }
+      />
 
-      {/* Stats Section */}
-      <View style={[styles.statsOuter, { backgroundColor: theme.colors.background }]}>
-        <View style={styles.statsSection}>
-          {/* Streak */}
-          <View style={[styles.statCard, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
-            <Text style={styles.statIcon}>🔥</Text>
-            <Text style={styles.statValue}>{challengeProgress.streak}</Text>
-            <Text style={styles.statLabel}>Racha de Días</Text>
-            {challengeProgress.streak > 0 && (
-              <Text style={[styles.statBonus, { color: theme.colors.primary }]}>
-                +{Math.min(challengeProgress.streak * 50, 500)} XP Bono
-              </Text>
-            )}
-          </View>
-
-          {/* Total XP Today */}
-          <View style={[styles.statCard, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
-            <Text style={styles.statIcon}>⭐</Text>
-            <Text style={styles.statValue}>{totalXP}</Text>
-            <Text style={styles.statLabel}>XP Total</Text>
-            {allCompleted && (
-              <Text style={[styles.statBonus, { color: theme.colors.primary }]}>¡Completado! 🎉</Text>
-            )}
-          </View>
-
-          {/* Total Challenges */}
-          <View style={[styles.statCard, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
-            <Text style={styles.statIcon}>🏆</Text>
-            <Text style={styles.statValue}>
-              {challengeProgress.totalChallengesCompleted}
-            </Text>
-            <Text style={styles.statLabel}>Histórico</Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Challenges List */}
       <ScrollView
         style={styles.challengesContainer}
         contentContainerStyle={styles.challengesScrollCenter}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.challengesList}>
-          <Text style={styles.sectionTitle}>Desafíos de Hoy</Text>
+          {/* Stats Strip */}
+          <View style={styles.statsSection}>
+            <OpticMeshCard
+              tone="spicy"
+              luminous
+              style={styles.statCardWrap}
+              contentStyle={styles.statCardInner}
+            >
+              <ModernIcon name="flame" size={22} color="#FB923C" strokeWidth={1.85} />
+              <Text style={styles.statValue}>{challengeProgress.streak}</Text>
+              <Text style={styles.statLabel}>{tr('Racha', 'Streak')}</Text>
+              {challengeProgress.streak > 0 && (
+                <Text style={[styles.statBonus, { color: '#FB923C' }]}>
+                  +{Math.min(challengeProgress.streak * 50, 500)} XP
+                </Text>
+              )}
+            </OpticMeshCard>
+
+            <OpticMeshCard
+              tone="mild"
+              luminous
+              style={styles.statCardWrap}
+              contentStyle={styles.statCardInner}
+            >
+              <ModernIcon name="star" size={22} color="#34D399" strokeWidth={1.85} />
+              <Text style={styles.statValue}>{totalXP}</Text>
+              <Text style={styles.statLabel}>{tr('XP Hoy', 'XP Today')}</Text>
+              {allCompleted && (
+                <Text style={[styles.statBonus, { color: '#34D399' }]}>
+                  {tr('¡Completo!', 'Done!')}
+                </Text>
+              )}
+            </OpticMeshCard>
+
+            <OpticMeshCard
+              tone="violet"
+              luminous
+              style={styles.statCardWrap}
+              contentStyle={styles.statCardInner}
+            >
+              <ModernIcon name="trophy" size={22} color="#A78BFA" strokeWidth={1.85} />
+              <Text style={styles.statValue}>{challengeProgress.totalChallengesCompleted}</Text>
+              <Text style={styles.statLabel}>{tr('Histórico', 'All-Time')}</Text>
+            </OpticMeshCard>
+          </View>
+
+          <Text style={styles.sectionTitle}>{tr('DESAFÍOS DE HOY', "TODAY'S CHALLENGES")}</Text>
           <Text style={styles.sectionSubtitle}>
-            ¡Completa desafíos para ganar XP adicional! {'\n'}
-            Nuevos desafíos cada día a medianoche.
+            {tr(
+              'Completa desafíos para ganar XP adicional. Se renuevan cada medianoche.',
+              'Complete challenges to earn bonus XP. Refreshes every midnight.'
+            )}
           </Text>
 
-          {challengeProgress.challenges.map((challenge, index) => (
-            <DailyChallengeCard
-              key={challenge.id}
-              challenge={challenge}
-              index={index}
-            />
-          ))}
+          <View style={[styles.challengesGrid, !isTwoCol && styles.challengesGridSingle]}>
+            {challengeProgress.challenges.map((challenge, index) => (
+              <View
+                key={challenge.id}
+                style={[styles.challengeSlot, !isTwoCol && styles.challengeSlotFull]}
+              >
+                <DailyChallengeCard challenge={challenge} index={index} />
+              </View>
+            ))}
+          </View>
 
-          {/* All Completed Message */}
           {allCompleted && (
-            <View style={styles.completedCard}>
-              <Text style={styles.completedEmoji}>🎊</Text>
+            <OpticMeshCard
+              tone="mild"
+              luminous
+              borderColor="#34D399"
+              style={styles.completedCardWrap}
+              contentStyle={styles.completedCardInner}
+            >
+              <ModernIcon name="sparkles" size={32} color="#34D399" strokeWidth={1.8} />
               <Text style={styles.completedTitle}>
-                ¡Todos los Desafíos Completados!
+                {tr('¡Todos los desafíos completados!', 'All challenges completed!')}
               </Text>
               <Text style={styles.completedMessage}>
-                ¡Has completado todos los desafíos del día! {'\n'}
-                Vuelve mañana por nuevos retos.
+                {tr(
+                  'Vuelve mañana por nuevos retos.',
+                  'Come back tomorrow for fresh challenges.'
+                )}
               </Text>
-              <Text style={styles.completedXP}>
-                Total Ganado Hoy: {totalXP} XP
+              <Text style={[styles.completedXP, { color: '#34D399' }]}>
+                {tr(`Ganado hoy: ${totalXP} XP`, `Earned today: ${totalXP} XP`)}
               </Text>
-            </View>
+            </OpticMeshCard>
           )}
 
-          {/* Tips Section */}
-          <View style={styles.tipsSection}>
-            <Text style={styles.tipsTitle}>💡 Consejos</Text>
-            <View style={styles.tip}>
-              <Text style={styles.tipBullet}>•</Text>
-              <Text style={styles.tipText}>
-                Completa todos los desafíos para mantener tu racha activa
-              </Text>
-            </View>
-            <View style={styles.tip}>
-              <Text style={styles.tipBullet}>•</Text>
-              <Text style={styles.tipText}>
-                El bono de racha aumenta +50 XP por día (máx. 500 XP)
-              </Text>
-            </View>
-            <View style={styles.tip}>
-              <Text style={styles.tipBullet}>•</Text>
-              <Text style={styles.tipText}>
-                Los desafíos se reinician a la medianoche hora local
-              </Text>
-            </View>
-            <View style={styles.tip}>
-              <Text style={styles.tipBullet}>•</Text>
-              <Text style={styles.tipText}>
-                Los desafíos épicos otorgan las mayores recompensas de XP
-              </Text>
-            </View>
-          </View>
+          {/* Tips */}
+          <OpticMeshCard
+            tone="obsidian"
+            style={styles.tipsSectionWrap}
+            contentStyle={styles.tipsSectionInner}
+          >
+            <Text style={styles.tipsTitle}>{tr('CONSEJOS', 'TIPS')}</Text>
+            {[
+              tr(
+                'Completa todos los desafíos para mantener tu racha activa.',
+                'Finish all challenges to keep your streak alive.'
+              ),
+              tr(
+                'El bono de racha suma +50 XP por día (máx. 500 XP).',
+                'Streak bonus adds +50 XP per day (max 500 XP).'
+              ),
+              tr(
+                'Los desafíos se reinician a medianoche hora local.',
+                'Challenges reset at local midnight.'
+              ),
+            ].map((tip, idx) => (
+              <View key={idx} style={styles.tip}>
+                <Text style={[styles.tipBullet, { color: theme.colors.primary }]}>•</Text>
+                <Text style={styles.tipText}>{tip}</Text>
+              </View>
+            ))}
+          </OpticMeshCard>
         </View>
       </ScrollView>
     </View>
@@ -162,168 +175,135 @@ export default function DailyChallengesScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: '#000000',
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 50,
-    paddingBottom: 20,
-    paddingHorizontal: 20,
-  },
-  backButton: {
-    padding: 8,
-  },
-  backButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  headerStats: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 15,
-  },
-  headerStatsText: {
-    color: '#fff',
+  headerCount: {
     fontSize: 14,
-    fontWeight: 'bold',
-  },
-  statsOuter: {
-    width: '100%',
-    alignItems: 'center',
-    backgroundColor: '#0a0a0a',
+    fontWeight: '800',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   statsSection: {
     width: '100%',
-    maxWidth: 820,
     flexDirection: 'row',
-    padding: 20,
-    gap: 10,
+    gap: 12,
+    marginBottom: 28,
   },
-  statCard: {
+  statCardWrap: {
     flex: 1,
-    backgroundColor: '#1a1a1a',
-    borderRadius: 15,
-    padding: 15,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#333',
   },
-  statIcon: {
-    fontSize: 30,
-    marginBottom: 8,
+  statCardInner: {
+    paddingVertical: 18,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    gap: 5,
   },
   statValue: {
     fontSize: 24,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 4,
+    fontWeight: '800',
+    color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
   },
   statLabel: {
-    fontSize: 12,
-    color: '#888',
+    fontSize: 11.5,
+    color: '#A1A1AA',
     textAlign: 'center',
+    fontWeight: '600',
   },
   statBonus: {
-    fontSize: 10,
-    color: '#E50914',
-    marginTop: 4,
-    fontWeight: '600',
-    textAlign: 'center',
+    fontSize: 10.5,
+    marginTop: 2,
+    fontWeight: '700',
   },
   challengesContainer: {
     flex: 1,
   },
   challengesScrollCenter: {
     alignItems: 'center',
+    paddingBottom: 52,
   },
   challengesList: {
     width: '100%',
-    maxWidth: 820,
+    maxWidth: 980,
     padding: 20,
   },
   sectionTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 8,
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#71717A',
+    letterSpacing: 1.4,
+    marginBottom: 6,
   },
   sectionSubtitle: {
-    fontSize: 14,
-    color: '#888',
-    marginBottom: 20,
-    lineHeight: 20,
+    fontSize: 13.5,
+    color: '#A1A1AA',
+    marginBottom: 18,
+    lineHeight: 19,
   },
-  completedCard: {
-    backgroundColor: '#E50914',
-    borderRadius: 20,
-    padding: 30,
+  challengesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  challengesGridSingle: {
+    flexDirection: 'column',
+  },
+  challengeSlot: {
+    width: '49%',
+  },
+  challengeSlotFull: {
+    width: '100%',
+  },
+  completedCardWrap: {
+    marginVertical: 18,
+  },
+  completedCardInner: {
+    padding: 24,
     alignItems: 'center',
-    marginVertical: 20,
-  },
-  completedEmoji: {
-    fontSize: 60,
-    marginBottom: 15,
+    gap: 8,
   },
   completedTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 10,
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    textAlign: 'center',
   },
   completedMessage: {
-    fontSize: 16,
-    color: '#fff',
+    fontSize: 13.5,
+    color: '#A1A1AA',
     textAlign: 'center',
-    marginBottom: 15,
-    lineHeight: 22,
   },
   completedXP: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#E50914',
-    backgroundColor: '#fff',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 20,
+    fontSize: 15,
+    fontWeight: '800',
+    marginTop: 4,
   },
-  tipsSection: {
-    backgroundColor: '#1a1a1a',
-    borderRadius: 15,
-    padding: 20,
-    marginTop: 30,
-    borderWidth: 1,
-    borderColor: '#333',
+  tipsSectionWrap: {
+    marginTop: 22,
+  },
+  tipsSectionInner: {
+    padding: 18,
   },
   tipsTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 15,
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#71717A',
+    letterSpacing: 1.4,
+    marginBottom: 12,
   },
   tip: {
     flexDirection: 'row',
-    marginBottom: 10,
+    marginBottom: 8,
   },
   tipBullet: {
-    color: '#E50914',
-    fontSize: 16,
-    marginRight: 10,
-    fontWeight: 'bold',
+    fontSize: 15,
+    marginRight: 8,
+    fontWeight: '800',
   },
   tipText: {
     flex: 1,
-    fontSize: 14,
-    color: '#bbb',
-    lineHeight: 20,
+    fontSize: 13,
+    color: '#A1A1AA',
+    lineHeight: 19,
   },
 });

@@ -9,13 +9,16 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { Player } from '../types';
 import { getRandomColor } from '../utils/colors';
 import ConfettiEffect from '../components/ConfettiEffect';
+import FingerTouchNode from '../components/FingerTouchNode';
 import { soundManager } from '../utils/sounds';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
+import { OpticAmbientGlow, OpticMeshCard } from '../components/ui/OpticSurface';
+import { ModernIcon } from '../components/ui/ModernIcon';
 
 interface Props {
   onComplete: () => void;
@@ -24,8 +27,9 @@ interface Props {
 type OnboardingStep = 'welcome' | 'touch' | 'countdown' | 'selected' | 'question' | 'complete';
 
 export default function InteractiveOnboardingScreen({ onComplete }: Props) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const { theme } = useTheme();
+  const { tr } = useLanguage();
   const [step, setStep] = useState<OnboardingStep>('welcome');
   const [players, setPlayers] = useState<Player[]>([]);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -33,48 +37,30 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.92)).current;
+  const scaleAnim = useRef(new Animated.Value(0.96)).current;
   const handsPulse = useRef(new Animated.Value(1)).current;
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const revealTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const playersRef = useRef<Player[]>([]);
-  const containerRef = useRef<View>(null);
 
   useEffect(() => {
     Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 450,
-        useNativeDriver: true,
-      }),
-      Animated.spring(scaleAnim, {
-        toValue: 1,
-        tension: 55,
-        friction: 8,
-        useNativeDriver: true,
-      }),
+      Animated.timing(fadeAnim, { toValue: 1, duration: 340, useNativeDriver: true }),
+      Animated.spring(scaleAnim, { toValue: 1, tension: 65, friction: 9, useNativeDriver: true }),
     ]).start();
 
     return () => {
       if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
       if (revealTimeoutRef.current) clearTimeout(revealTimeoutRef.current);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (step !== 'touch') return;
     const pulse = Animated.loop(
       Animated.sequence([
-        Animated.timing(handsPulse, {
-          toValue: 1.08,
-          duration: 850,
-          useNativeDriver: true,
-        }),
-        Animated.timing(handsPulse, {
-          toValue: 1,
-          duration: 850,
-          useNativeDriver: true,
-        }),
+        Animated.timing(handsPulse, { toValue: 1.08, duration: 820, useNativeDriver: true }),
+        Animated.timing(handsPulse, { toValue: 1, duration: 820, useNativeDriver: true }),
       ])
     );
     pulse.start();
@@ -94,7 +80,7 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
     revealTimeoutRef.current = setTimeout(() => {
       setShowConfetti(false);
       setStep('question');
-    }, 1800);
+    }, 1550);
   }, []);
 
   const startCountdown = useCallback(
@@ -117,7 +103,7 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
           soundManager.playSound('countdown');
           return prev - 1;
         });
-      }, 900);
+      }, 850);
     },
     [selectPlayer]
   );
@@ -125,14 +111,12 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
   const handleStart = () => {
     soundManager.playSound('tap');
     setPlayers([]);
-    playersRef.current = [];
     setStep('touch');
   };
 
   const triggerTouchDemo = useCallback(
     (coordsList: Array<{ x: number; y: number }>) => {
       if (step !== 'touch' || coordsList.length === 0) return;
-
       const used: string[] = [];
       let demoPlayers: Player[];
 
@@ -148,12 +132,11 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
         used.push(c1);
         const c2 = getRandomColor(used);
         demoPlayers = [
-          { id: 0, x: Math.max(56, pt.x - 64), y: pt.y, color: c1 },
-          { id: 1, x: Math.min(width - 56, pt.x + 64), y: pt.y, color: c2 },
+          { id: 0, x: Math.max(70, pt.x - 78), y: pt.y, color: c1 },
+          { id: 1, x: Math.min(width - 70, pt.x + 78), y: pt.y, color: c2 },
         ];
       }
 
-      playersRef.current = demoPlayers;
       setPlayers(demoPlayers);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       soundManager.playSound('tap');
@@ -183,129 +166,169 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
     const y =
       typeof nativeEvt?.locationY === 'number'
         ? nativeEvt.locationY
-        : nativeEvt?.pageY ?? 320;
+        : nativeEvt?.pageY ?? height / 2;
     triggerTouchDemo([{ x, y }]);
   };
 
-  const handleComplete = () => {
-    soundManager.playSound('complete');
-    setStep('complete');
-  };
-
   const stepIndex =
-    step === 'welcome' ? 1 : step === 'touch' || step === 'countdown' ? 2 : step === 'selected' || step === 'question' ? 3 : 4;
+    step === 'welcome'
+      ? 1
+      : step === 'touch' || step === 'countdown'
+      ? 2
+      : step === 'selected' || step === 'question'
+      ? 3
+      : 4;
+
+  const ringSize = Math.min(108, Math.max(92, Math.round(Math.min(width, height) * 0.24)));
 
   return (
     <View
-      ref={containerRef}
-      style={[styles.container, { backgroundColor: theme.colors.background }]}
+      style={styles.container}
       onStartShouldSetResponder={() => step === 'touch'}
       onResponderGrant={handleResponderGrant}
     >
-      <LinearGradient
-        colors={[theme.colors.background, '#140812', theme.colors.background] as const}
-        style={StyleSheet.absoluteFill}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-      />
+      <OpticAmbientGlow color={selectedPlayer?.color || theme.colors.primary} intensity={0.22} showBottom />
+      {showConfetti && <ConfettiEffect colors={[theme.colors.primary, '#FFD700', '#FFFFFF']} />}
 
-      {showConfetti && (
-        <ConfettiEffect colors={[theme.colors.primary, '#FFD700', '#FFFFFF']} />
-      )}
-
-      {/* Top Navigation Row */}
       <View style={styles.topBar}>
-        <Text style={styles.stepIndicator}>Guía rápida · Paso {stepIndex} de 4</Text>
+        <View style={styles.progressCluster}>
+          <Text style={styles.stepIndicator}>
+            {tr(`Guía rápida · ${stepIndex}/4`, `Quick guide · ${stepIndex}/4`)}
+          </Text>
+          <View style={styles.dotsRow}>
+            {[1, 2, 3, 4].map((dot) => (
+              <View
+                key={dot}
+                style={[
+                  styles.stepDot,
+                  dot === stepIndex && [
+                    styles.stepDotActive,
+                    { backgroundColor: theme.colors.primary },
+                  ],
+                  dot < stepIndex && styles.stepDotPassed,
+                ]}
+              />
+            ))}
+          </View>
+        </View>
+
         <TouchableOpacity
           style={styles.skipButton}
           onPress={onComplete}
+          activeOpacity={0.75}
           accessibilityRole="button"
-          accessibilityLabel="Saltar tutorial"
         >
-          <Text style={styles.skipButtonText}>Saltar →</Text>
+          <Text style={styles.skipButtonText}>{tr('Saltar', 'Skip')}</Text>
+          <ModernIcon name="arrow-right" size={15} color="#A1A1AA" strokeWidth={2} />
         </TouchableOpacity>
       </View>
 
-      {/* STEP 1: Welcome */}
       {step === 'welcome' && (
         <Animated.View
-          style={[
-            styles.centerContent,
-            {
-              opacity: fadeAnim,
-              transform: [{ scale: scaleAnim }],
-            },
-          ]}
+          style={[styles.centerContent, { opacity: fadeAnim, transform: [{ scale: scaleAnim }] }]}
         >
-          <View style={[styles.cardPanel, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
-            <Text style={styles.emoji}>🌶️</Text>
-            <Text style={styles.welcomeTitle}>¿Cómo se juega?</Text>
+          <OpticMeshCard
+            tone="extreme"
+            luminous
+            style={styles.cardWrap}
+            contentStyle={styles.cardPanelInner}
+          >
+            <View style={styles.heroIconWrap}>
+              <ModernIcon name="flame" size={38} color={theme.colors.primary} strokeWidth={1.7} />
+            </View>
+            <Text style={styles.welcomeTitle}>{tr('¿Cómo se juega?', 'How to Play')}</Text>
             <Text style={styles.welcomeSubtitle}>
-              Aprende en 15 segundos probando una ronda rápida en vivo.
+              {tr(
+                'Aprende en 15 segundos probando una ronda rápida en vivo.',
+                'Learn in 15 seconds with a quick live practice round.'
+              )}
             </Text>
 
             <View style={styles.bulletList}>
-              <Text style={styles.bulletItem}>1. Todos apoyan un dedo en la pantalla (o usan la Ruleta / Pareja).</Text>
-              <Text style={styles.bulletItem}>2. Tras la cuenta regresiva, la app elige quién actúa y con quién.</Text>
-              <Text style={styles.bulletItem}>3. Cumple el reto para sumar puntos o paga un castigo divertido.</Text>
+              {[
+                {
+                  num: '01',
+                  text: tr(
+                    'Todos apoyan un dedo en la pantalla (o usan la Ruleta / Pareja).',
+                    'Everyone places a finger on the screen (or uses Spin / Couple mode).'
+                  ),
+                },
+                {
+                  num: '02',
+                  text: tr(
+                    'Tras la cuenta regresiva, la app elige quién actúa y con quién.',
+                    'After the countdown, the app picks who goes and with whom.'
+                  ),
+                },
+                {
+                  num: '03',
+                  text: tr(
+                    'Cumple el reto para sumar puntos o paga un castigo divertido.',
+                    'Complete the prompt for points or take a playful penalty.'
+                  ),
+                },
+              ].map((item) => (
+                <View key={item.num} style={styles.bulletRow}>
+                  <Text style={[styles.bulletNum, { color: theme.colors.primary }]}>
+                    {item.num}
+                  </Text>
+                  <Text style={styles.bulletItem}>{item.text}</Text>
+                </View>
+              ))}
             </View>
 
             <TouchableOpacity
               style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
               onPress={handleStart}
+              activeOpacity={0.86}
               accessibilityRole="button"
-              accessibilityLabel="Probar ronda de ejemplo"
             >
-              <Text style={styles.primaryButtonText}>Probar ahora →</Text>
+              <Text style={styles.primaryButtonText}>{tr('Probar ahora', 'Try it now')}</Text>
+              <ModernIcon name="arrow-right" size={18} color="#FFFFFF" strokeWidth={2.2} />
             </TouchableOpacity>
-          </View>
+          </OpticMeshCard>
         </Animated.View>
       )}
 
-      {/* STEP 2 & 3: Touch demo + Countdown */}
       {(step === 'touch' || step === 'countdown') && (
         <>
           {step === 'touch' && (
             <View style={styles.overlayInstruction} pointerEvents="none">
-              <Animated.View style={{ transform: [{ scale: handsPulse }] }}>
-                <Text style={styles.handsEmoji}>👆👆</Text>
+              <Animated.View style={[styles.touchPromptIcon, { transform: [{ scale: handsPulse }] }]}>
+                <ModernIcon name="hand" size={44} color={theme.colors.primary} strokeWidth={1.6} />
               </Animated.View>
               <Text style={styles.instructionText}>
                 {Platform.OS === 'web'
-                  ? 'Toca o haz clic en la pantalla'
-                  : 'Apoya 2 dedos en la pantalla'}
+                  ? tr('Toca o haz clic en la pantalla', 'Tap or click anywhere')
+                  : tr('Apoya 2 dedos en la pantalla', 'Place 2 fingers on the screen')}
               </Text>
               <Text style={styles.instructionSubtext}>
                 {Platform.OS === 'web'
-                  ? 'Simularemos 2 jugadores automáticamente'
-                  : 'En cualquier zona que prefieras'}
+                  ? tr(
+                      'Simularemos 2 jugadores automáticamente',
+                      'We will simulate 2 players automatically'
+                    )
+                  : tr('En cualquier zona que prefieras', 'Anywhere on the canvas')}
               </Text>
             </View>
           )}
 
-          {players.map((player) => (
-            <View
+          {players.map((player, idx) => (
+            <FingerTouchNode
               key={player.id}
-              pointerEvents="none"
-              style={[
-                styles.touchIndicator,
-                {
-                  left: player.x - 42,
-                  top: player.y - 42,
-                  backgroundColor: player.color,
-                },
-              ]}
-            >
-              <View style={styles.touchInner}>
-                <Text style={styles.touchNumber}>{player.id + 1}</Text>
-              </View>
-            </View>
+              player={player}
+              index={idx}
+              ringSize={ringSize}
+              isCountingDown={countdown !== null}
+              countdownValue={countdown}
+              arenaHeight={height}
+            />
           ))}
 
           {countdown !== null && (
             <View
               pointerEvents="none"
-              style={[styles.countdownContainer, { backgroundColor: theme.colors.primary }]}
+              style={[styles.countdownRing, { borderColor: theme.colors.primary }]}
             >
               <Text style={styles.countdownText}>{countdown}</Text>
             </View>
@@ -313,58 +336,99 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
         </>
       )}
 
-      {/* STEP 4: Selected */}
       {step === 'selected' && selectedPlayer && (
         <View style={styles.centerContent}>
-          <Text style={styles.selectedEmoji}>🎉</Text>
-          <Text style={styles.selectedTitle}>¡Jugador elegido!</Text>
-          <View style={[styles.winnerDot, { backgroundColor: selectedPlayer.color }]}>
-            <View style={styles.winnerInner}>
-              <Text style={styles.winnerNumber}>{selectedPlayer.id + 1}</Text>
+          <OpticMeshCard
+            tone="obsidian"
+            luminous
+            accentGlow={selectedPlayer.color}
+            borderColor={selectedPlayer.color}
+            style={styles.cardWrap}
+            contentStyle={styles.cardPanelInner}
+          >
+            <ModernIcon name="sparkles" size={34} color={selectedPlayer.color} strokeWidth={1.75} />
+            <Text style={styles.selectedTitle}>{tr('¡Jugador elegido!', 'Player selected!')}</Text>
+            <View
+              style={[
+                styles.winnerRing,
+                { borderColor: selectedPlayer.color, backgroundColor: `${selectedPlayer.color}24` },
+              ]}
+            >
+              <View style={[styles.winnerCore, { backgroundColor: selectedPlayer.color }]}>
+                <Text style={styles.winnerNumber}>{selectedPlayer.id + 1}</Text>
+              </View>
             </View>
-          </View>
-          <Text style={styles.selectedSubtitle}>Preparando tu primer reto de prueba...</Text>
+            <Text style={styles.selectedSubtitle}>
+              {tr('Preparando tu primer reto...', 'Preparing your first card...')}
+            </Text>
+          </OpticMeshCard>
         </View>
       )}
 
-      {/* STEP 5: Sample Question */}
       {step === 'question' && (
         <View style={styles.centerContent}>
-          <View style={[styles.cardPanel, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.primary }]}>
-            <Text style={[styles.questionType, { color: theme.colors.primary }]}>💋 TU PRIMER RETO</Text>
+          <OpticMeshCard
+            tone="love"
+            luminous
+            borderColor={theme.colors.primary}
+            style={styles.cardWrap}
+            contentStyle={styles.cardPanelInner}
+          >
+            <Text style={[styles.questionType, { color: theme.colors.primary }]}>
+              {tr('TU PRIMER RETO', 'YOUR FIRST PROMPT')}
+            </Text>
             <Text style={styles.questionText}>
-              Dile a la persona a tu lado qué es lo que más te gusta de su personalidad.
+              {tr(
+                'Dile a la persona a tu lado qué es lo que más te gusta de su personalidad.',
+                'Tell the person next to you what you admire most about their personality.'
+              )}
             </Text>
             <TouchableOpacity
               style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
-              onPress={handleComplete}
+              onPress={() => {
+                soundManager.playSound('complete');
+                setStep('complete');
+              }}
+              activeOpacity={0.86}
               accessibilityRole="button"
-              accessibilityLabel="Completar reto de prueba"
             >
-              <Text style={styles.primaryButtonText}>¡Listo, entendido! →</Text>
+              <ModernIcon name="check" size={18} color="#FFFFFF" strokeWidth={2.4} />
+              <Text style={styles.primaryButtonText}>{tr('¡Listo, entendido!', 'Got it!')}</Text>
             </TouchableOpacity>
-          </View>
+          </OpticMeshCard>
         </View>
       )}
 
-      {/* STEP 6: Complete */}
       {step === 'complete' && (
         <View style={styles.centerContent}>
-          <View style={[styles.cardPanel, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
-            <Text style={styles.completeEmoji}>🔥</Text>
-            <Text style={styles.completeTitle}>¡Todo listo para jugar!</Text>
+          <OpticMeshCard
+            tone="extreme"
+            luminous
+            style={styles.cardWrap}
+            contentStyle={styles.cardPanelInner}
+          >
+            <View style={styles.heroIconWrap}>
+              <ModernIcon name="sparkles" size={38} color={theme.colors.primary} strokeWidth={1.7} />
+            </View>
+            <Text style={styles.completeTitle}>
+              {tr('¡Todo listo para jugar!', "You're all set!")}
+            </Text>
             <Text style={styles.completeSubtitle}>
-              Ahora elige el modo de juego, ajusta las categorías y que empiece la fiesta.
+              {tr(
+                'Ahora elige el modo de juego, ajusta las categorías y que empiece la noche.',
+                'Now pick a game mode, tune your intensity, and start the night.'
+              )}
             </Text>
             <TouchableOpacity
               style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
               onPress={onComplete}
+              activeOpacity={0.86}
               accessibilityRole="button"
-              accessibilityLabel="Ir al menú principal"
             >
-              <Text style={styles.primaryButtonText}>Ir a los Modos →</Text>
+              <Text style={styles.primaryButtonText}>{tr('Ir a los Modos', 'Go to Modes')}</Text>
+              <ModernIcon name="arrow-right" size={18} color="#FFFFFF" strokeWidth={2.2} />
             </TouchableOpacity>
-          </View>
+          </OpticMeshCard>
         </View>
       )}
     </View>
@@ -375,10 +439,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     width: '100%',
+    backgroundColor: '#000000',
   },
   topBar: {
     position: 'absolute',
-    top: 42,
+    top: Platform.OS === 'web' ? 24 : 48,
     left: 20,
     right: 20,
     flexDirection: 'row',
@@ -386,83 +451,117 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 100,
   },
+  progressCluster: {
+    gap: 6,
+  },
   stepIndicator: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 13,
+    color: '#A1A1AA',
+    fontSize: 12,
     fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  dotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  stepDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  stepDotActive: {
+    width: 20,
+  },
+  stepDotPassed: {
+    backgroundColor: 'rgba(255,255,255,0.55)',
   },
   skipButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     minHeight: 44,
-    justifyContent: 'center',
+    paddingHorizontal: 10,
+    backgroundColor: 'transparent',
   },
   skipButtonText: {
-    color: '#fff',
+    color: '#A1A1AA',
     fontWeight: '700',
-    fontSize: 14,
+    fontSize: 13.5,
   },
   centerContent: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 20,
-    paddingTop: 80,
-    paddingBottom: 24,
+    paddingTop: 84,
+    paddingBottom: 28,
   },
-  cardPanel: {
+  cardWrap: {
     width: '100%',
-    maxWidth: 500,
-    borderRadius: 24,
+    maxWidth: 480,
+  },
+  cardPanelInner: {
     padding: 28,
-    borderWidth: 1.5,
     alignItems: 'center',
   },
-  emoji: {
-    fontSize: 56,
-    marginBottom: 12,
+  heroIconWrap: {
+    marginBottom: 14,
   },
   welcomeTitle: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: '#fff',
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#FFFFFF',
     textAlign: 'center',
-    marginBottom: 10,
+    marginBottom: 8,
+    letterSpacing: -0.4,
   },
   welcomeSubtitle: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.8)',
+    fontSize: 14,
+    color: '#A1A1AA',
     textAlign: 'center',
-    marginBottom: 20,
-    lineHeight: 22,
+    marginBottom: 22,
+    lineHeight: 21,
   },
   bulletList: {
     width: '100%',
-    gap: 10,
-    marginBottom: 24,
+    gap: 12,
+    marginBottom: 26,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  bulletNum: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
   },
   bulletItem: {
-    color: 'rgba(255,255,255,0.88)',
+    flex: 1,
+    color: '#E4E4E7',
     fontSize: 14,
     lineHeight: 20,
   },
   primaryButton: {
     width: '100%',
     minHeight: 50,
-    borderRadius: 16,
+    borderRadius: 14,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
     paddingVertical: 14,
     paddingHorizontal: 24,
   },
   primaryButtonText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
-    color: '#fff',
+    color: '#FFFFFF',
   },
   overlayInstruction: {
     flex: 1,
@@ -470,138 +569,104 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 24,
   },
-  handsEmoji: {
-    fontSize: 64,
+  touchPromptIcon: {
     marginBottom: 16,
   },
   instructionText: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: '#fff',
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#FFFFFF',
     textAlign: 'center',
     marginBottom: 8,
+    letterSpacing: -0.3,
   },
   instructionSubtext: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.75)',
+    fontSize: 14,
+    color: '#A1A1AA',
     textAlign: 'center',
   },
-  touchIndicator: {
-    position: 'absolute',
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  touchInner: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: 'rgba(255,255,255,0.28)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  touchNumber: {
-    color: '#fff',
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  countdownContainer: {
+  countdownRing: {
     position: 'absolute',
     top: '50%',
     left: '50%',
-    marginLeft: -72,
-    marginTop: -72,
-    width: 144,
-    height: 144,
-    borderRadius: 72,
+    marginLeft: -64,
+    marginTop: -64,
+    width: 128,
+    height: 128,
+    borderRadius: 64,
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    borderWidth: 2,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    elevation: 16,
   },
   countdownText: {
-    fontSize: 72,
-    fontWeight: '900',
-    color: '#fff',
+    fontSize: 58,
+    fontWeight: '800',
+    color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
   },
-  selectedEmoji: {
-    fontSize: 64,
-    marginBottom: 12,
-  },
   selectedTitle: {
-    fontSize: 30,
-    fontWeight: '900',
-    color: '#fff',
-    marginBottom: 20,
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginTop: 12,
+    marginBottom: 18,
     textAlign: 'center',
   },
-  winnerDot: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
+  winnerRing: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    borderWidth: 3,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 18,
   },
-  winnerInner: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
-    backgroundColor: 'rgba(255,255,255,0.32)',
+  winnerCore: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     justifyContent: 'center',
     alignItems: 'center',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.65)',
   },
   winnerNumber: {
-    color: '#fff',
-    fontSize: 28,
+    color: '#FFFFFF',
+    fontSize: 24,
     fontWeight: '900',
   },
   selectedSubtitle: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.8)',
+    fontSize: 14,
+    color: '#A1A1AA',
     textAlign: 'center',
   },
   questionType: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 1,
+    letterSpacing: 1.4,
     marginBottom: 14,
   },
   questionText: {
     fontSize: 20,
-    color: '#fff',
+    color: '#FFFFFF',
     textAlign: 'center',
     lineHeight: 29,
     fontWeight: '700',
-    marginBottom: 26,
-  },
-  completeEmoji: {
-    fontSize: 58,
-    marginBottom: 12,
+    marginBottom: 24,
   },
   completeTitle: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: '#fff',
-    marginBottom: 10,
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginBottom: 8,
     textAlign: 'center',
   },
   completeSubtitle: {
-    fontSize: 15,
-    color: 'rgba(255,255,255,0.8)',
+    fontSize: 14,
+    color: '#A1A1AA',
     marginBottom: 24,
     textAlign: 'center',
-    lineHeight: 22,
+    lineHeight: 21,
   },
 });

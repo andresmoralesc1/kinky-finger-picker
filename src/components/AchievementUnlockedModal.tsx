@@ -1,48 +1,74 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, TouchableOpacity, Dimensions, Modal } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Animated,
+  TouchableOpacity,
+  Modal,
+  useWindowDimensions,
+} from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Achievement } from '../types';
-import { getRarityColor, getRarityGlow } from '../utils/achievements';
+import { getRarityColor, getRarityGlow, getLocalizedAchievement } from '../utils/achievements';
 import { soundManager } from '../utils/sounds';
+import { useLanguage } from '../context/LanguageContext';
+import { useTheme } from '../context/ThemeContext';
 import ConfettiEffect from './ConfettiEffect';
-
-const { width } = Dimensions.get('window');
+import { OpticMeshCard } from './ui/OpticSurface';
+import { ModernIcon, ModernIconName } from './ui/ModernIcon';
 
 interface Props {
   achievement: Achievement;
   onClose: () => void;
 }
 
+function getAchievementVectorIcon(achievement: Achievement): ModernIconName {
+  if (achievement.rarity === 'legendary') return 'crown';
+  switch (achievement.category) {
+    case 'milestone':
+      return 'target';
+    case 'specialty':
+      return 'sparkles';
+    case 'collection':
+      return 'layers';
+    case 'challenge':
+      return 'flame';
+    default:
+      return 'award';
+  }
+}
+
 export default function AchievementUnlockedModal({ achievement, onClose }: Props) {
-  const scaleAnim = useRef(new Animated.Value(0)).current;
+  const { width } = useWindowDimensions();
+  const { theme } = useTheme();
+  const { lang, tr } = useLanguage();
+  const scaleAnim = useRef(new Animated.Value(0.86)).current;
   const glowAnim = useRef(new Animated.Value(0)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
   const rarityColor = getRarityColor(achievement.rarity);
+  const localized = getLocalizedAchievement(achievement, lang);
 
   useEffect(() => {
-    // Haptic & sound feedback
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     soundManager.playSound('winner');
 
-    // Entrance animation
     Animated.parallel([
       Animated.spring(scaleAnim, {
         toValue: 1,
-        tension: 50,
-        friction: 7,
+        tension: 65,
+        friction: 8,
         useNativeDriver: true,
       }),
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 300,
+        duration: 260,
         useNativeDriver: true,
       }),
     ]).start();
 
-    // Glow pulsing
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(glowAnim, {
           toValue: 1,
@@ -55,26 +81,30 @@ export default function AchievementUnlockedModal({ achievement, onClose }: Props
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    loop.start();
 
-    // Auto-dismiss after 5 seconds
     const timeout = setTimeout(() => {
       onClose();
-    }, 5000);
+    }, 5200);
 
-    return () => clearTimeout(timeout);
+    return () => {
+      loop.stop();
+      clearTimeout(timeout);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const glowOpacity = glowAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.3, 0.8],
+    outputRange: [0.25, 0.72],
   });
 
-  const RARITY_LABELS: Record<string, string> = {
-    common: 'COMÚN',
-    rare: 'RARO',
-    epic: 'ÉPICO',
-    legendary: 'LEGENDARIO',
+  const rarityLabels: Record<string, string> = {
+    common: tr('COMÚN', 'COMMON'),
+    rare: tr('RARO', 'RARE'),
+    epic: tr('ÉPICO', 'EPIC'),
+    legendary: tr('LEGENDARIO', 'LEGENDARY'),
   };
 
   return (
@@ -90,46 +120,45 @@ export default function AchievementUnlockedModal({ achievement, onClose }: Props
           activeOpacity={1}
           style={styles.backdrop}
           onPress={onClose}
-          accessibilityLabel="Cerrar modal"
+          accessibilityLabel={tr('Cerrar modal', 'Close modal')}
           accessibilityRole="button"
         />
 
-        {/* Confetti */}
-        <ConfettiEffect colors={[rarityColor, '#E50914', '#fff']} particleCount={80} />
+        <ConfettiEffect colors={[rarityColor, theme.colors.primary, '#FFFFFF']} particleCount={70} />
 
-        {/* Achievement Card */}
         <Animated.View
           style={[
-            styles.card,
+            styles.cardAnimWrap,
             {
+              width: Math.min(width * 0.9, 400),
               transform: [{ scale: scaleAnim }],
               opacity: fadeAnim,
             },
           ]}
         >
-          {/* Glow effect */}
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.glowEffect,
-              {
-                backgroundColor: getRarityGlow(achievement.rarity),
-                opacity: glowOpacity,
-              },
-            ]}
-          />
-
-          <LinearGradient
-            colors={['#1a1a1a', '#0a0a0a']}
-            style={styles.cardContent}
+          <OpticMeshCard
+            tone="obsidian"
+            accentGlow={rarityColor}
+            secondaryGlow={getRarityGlow(achievement.rarity)}
+            luminous
+            borderColor={rarityColor}
+            contentStyle={styles.cardContent}
           >
-            {/* Header */}
-            <View style={styles.header}>
-              <Text style={styles.unlockLabel}>🎉 ¡LOGRO DESBLOQUEADO!</Text>
-            </View>
+            <TouchableOpacity
+              style={styles.closeIconBtn}
+              onPress={onClose}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={tr('Cerrar', 'Close')}
+            >
+              <ModernIcon name="x" size={19} color="#A1A1AA" strokeWidth={2} />
+            </TouchableOpacity>
 
-            {/* Icon */}
-            <View style={[styles.iconContainer, { borderColor: rarityColor }]}>
+            <Text style={styles.unlockLabel}>
+              {tr('LOGRO DESBLOQUEADO', 'ACHIEVEMENT UNLOCKED')}
+            </Text>
+
+            <View style={[styles.iconRing, { borderColor: rarityColor }]}>
               <Animated.View
                 pointerEvents="none"
                 style={[
@@ -140,32 +169,28 @@ export default function AchievementUnlockedModal({ achievement, onClose }: Props
                   },
                 ]}
               />
-              <Text style={styles.icon}>{achievement.icon}</Text>
+              <ModernIcon
+                name={getAchievementVectorIcon(achievement)}
+                size={40}
+                color={rarityColor}
+                strokeWidth={1.7}
+              />
             </View>
 
-            {/* Title & Description */}
-            <Text style={[styles.title, { color: rarityColor }]}>
-              {achievement.title}
-            </Text>
-            <Text style={styles.description}>{achievement.description}</Text>
+            <Text style={[styles.title, { color: rarityColor }]}>{localized.title}</Text>
+            <Text style={styles.description}>{localized.description}</Text>
 
-            {/* Rarity Badge */}
-            <View style={[styles.rarityBadge, { backgroundColor: rarityColor }]}>
-              <Text style={styles.rarityText}>
-                {RARITY_LABELS[achievement.rarity] || achievement.rarity.toUpperCase()}
+            <View style={styles.metaRow}>
+              <Text style={[styles.rarityText, { color: rarityColor }]}>
+                {rarityLabels[achievement.rarity] || achievement.rarity.toUpperCase()}
               </Text>
+              <Text style={styles.metaDivider}>·</Text>
+              <Text style={styles.xpValue}>+{achievement.xpReward} XP</Text>
             </View>
 
-            {/* XP Reward */}
-            <View style={styles.xpContainer}>
-              <Text style={styles.xpLabel}>XP Ganada</Text>
-              <Text style={styles.xpValue}>+{achievement.xpReward}</Text>
-            </View>
-
-            {/* Close Button */}
             <TouchableOpacity
-              style={styles.closeButton}
-              activeOpacity={0.7}
+              style={[styles.closeButton, { backgroundColor: theme.colors.primary }]}
+              activeOpacity={0.86}
               onPress={() => {
                 try {
                   onClose();
@@ -173,12 +198,12 @@ export default function AchievementUnlockedModal({ achievement, onClose }: Props
                   console.error('Error closing achievement modal:', err);
                 }
               }}
-              accessibilityLabel="Continuar"
+              accessibilityLabel={tr('Continuar', 'Continue')}
               accessibilityRole="button"
             >
-              <Text style={styles.closeButtonText}>Continuar</Text>
+              <Text style={styles.closeButtonText}>{tr('Continuar', 'Continue')}</Text>
             </TouchableOpacity>
-          </LinearGradient>
+          </OpticMeshCard>
         </Animated.View>
       </View>
     </Modal>
@@ -200,117 +225,97 @@ const styles = StyleSheet.create({
     bottom: 0,
     backgroundColor: 'rgba(0,0,0,0.9)',
   },
-  card: {
-    width: width * 0.9,
-    maxWidth: 400,
-    borderRadius: 25,
-    overflow: 'hidden',
+  cardAnimWrap: {
     position: 'relative',
   },
-  glowEffect: {
-    position: 'absolute',
-    top: -50,
-    left: -50,
-    right: -50,
-    bottom: -50,
-    borderRadius: 50,
-  },
   cardContent: {
-    padding: 30,
+    padding: 28,
     alignItems: 'center',
-    borderWidth: 3,
-    borderColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 25,
+    position: 'relative',
   },
-  header: {
-    marginBottom: 20,
-  },
-  unlockLabel: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#fff',
-    textAlign: 'center',
-    letterSpacing: 2,
-  },
-  iconContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#2a2a2a',
+  closeIconBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 44,
+    height: 44,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 4,
+    backgroundColor: 'transparent',
+  },
+  unlockLabel: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#A1A1AA',
+    textAlign: 'center',
+    letterSpacing: 1.8,
     marginBottom: 20,
+    marginTop: 6,
+  },
+  iconRing: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    marginBottom: 18,
     position: 'relative',
     overflow: 'visible',
   },
   iconGlow: {
     position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    borderWidth: 8,
-  },
-  icon: {
-    fontSize: 60,
+    width: 114,
+    height: 114,
+    borderRadius: 57,
+    borderWidth: 2.5,
   },
   title: {
-    fontSize: 28,
-    fontWeight: 'bold',
+    fontSize: 23,
+    fontWeight: '800',
     textAlign: 'center',
-    marginBottom: 10,
-    textShadowColor: 'rgba(0,0,0,0.5)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 4,
+    marginBottom: 8,
+    letterSpacing: -0.4,
   },
   description: {
-    fontSize: 16,
-    color: '#bbb',
+    fontSize: 14.5,
+    color: '#D4D4D8',
     textAlign: 'center',
-    marginBottom: 20,
+    marginBottom: 18,
     lineHeight: 22,
   },
-  rarityBadge: {
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginBottom: 20,
-  },
-  rarityText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: '#fff',
-    letterSpacing: 1,
-  },
-  xpContainer: {
-    backgroundColor: '#06FFA5',
-    paddingHorizontal: 30,
-    paddingVertical: 12,
-    borderRadius: 25,
-    marginBottom: 25,
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    marginBottom: 22,
   },
-  xpLabel: {
+  rarityText: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  metaDivider: {
+    color: '#52525B',
     fontSize: 14,
-    color: '#000',
-    fontWeight: '600',
   },
   xpValue: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#000',
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#34D399',
+    fontVariant: ['tabular-nums'],
   },
   closeButton: {
-    backgroundColor: '#E50914',
-    paddingHorizontal: 40,
-    paddingVertical: 15,
-    borderRadius: 25,
+    width: '100%',
+    paddingHorizontal: 32,
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: 'center',
   },
   closeButtonText: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#fff',
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 });

@@ -6,6 +6,7 @@ import {
   IntensityLevel,
   GameMode,
   QuestionCategory,
+  Language,
 } from '../types';
 
 // All possible daily challenges
@@ -431,4 +432,35 @@ export function getDifficultyText(difficulty: ChallengeDifficulty): string {
     case 'hard': return 'DIFÍCIL';
     case 'epic': return 'ÉPICO';
   }
+}
+
+const DAILY_CHALLENGE_TRANSLATIONS_EN: Record<string, { title: string; description: string }> = {
+  rounds_5: { title: 'Life of the Party', description: 'Play 5 rounds today' },
+  rounds_10: { title: 'Party Animal', description: 'Play 10 rounds today' },
+  rounds_20: { title: 'Marathon Session', description: 'Play 20 rounds today' },
+  love_connection: { title: 'Deep Connection', description: 'Complete 4 rounds on Fall in Love level' },
+  mild_master: { title: 'Mild Master', description: 'Complete 5 dares on Mild level' },
+  spicy_expert: { title: 'Spicy Expert', description: 'Complete 5 dares on Spicy level' },
+  extreme_brave: { title: 'Extreme Courage', description: 'Complete 3 dares on Extreme level' },
+  no_skip_5: { title: 'No Mercy', description: 'Complete 5 dares in a row without skipping' },
+  no_skip_10: { title: 'Unstoppable', description: 'Complete 10 dares in a row without skipping' },
+  gay_mode: { title: 'Rainbow Party', description: 'Play 5 rounds in Gay mode' },
+  lesbian_mode: { title: 'Sapphic Night', description: 'Play 5 rounds in Lesbian mode' },
+  romantic_5: { title: 'Romantic Night', description: 'Answer 5 Romantic prompts' },
+  party_hard: { title: 'Full Party', description: 'Answer 7 Party prompts' },
+  nsfw_brave: { title: 'No Limits', description: 'Answer 5 Spicy (+18) prompts' },
+  share_3: { title: 'Social Butterfly', description: 'Share 3 moments today' },
+  share_5: { title: 'Influencer', description: 'Share 5 moments today' },
+  speed_15: { title: 'Speed Demon', description: 'Complete a dare in under 15 seconds' },
+  speed_10: { title: 'Lightning Fast', description: 'Complete a dare in under 10 seconds' },
+};
+
+export function getLocalizedDailyChallenge(
+  challenge: Pick<DailyChallenge, 'id' | 'title' | 'description'>,
+  lang: Language
+): { title: string; description: string } {
+  if (lang === 'en' && DAILY_CHALLENGE_TRANSLATIONS_EN[challenge.id]) {
+    return DAILY_CHALLENGE_TRANSLATIONS_EN[challenge.id];
+  }
+  return { title: challenge.title, description: challenge.description };
 }

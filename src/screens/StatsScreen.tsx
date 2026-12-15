@@ -1,7 +1,16 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  useWindowDimensions,
+} from 'react-native';
 import { GameStats, SessionScoreEntry } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
+import { OpticAmbientGlow, OpticHeader, OpticMeshCard } from '../components/ui/OpticSurface';
+import { ModernIcon, ModernIconName } from '../components/ui/ModernIcon';
 
 interface Props {
   stats: GameStats;
@@ -9,17 +18,23 @@ interface Props {
   onBack: () => void;
 }
 
-const CATEGORY_NAMES: Record<string, string> = {
-  classic: 'Clásico',
-  romantic: 'Romántico',
-  party: 'Fiesta',
-  nsfw: 'Picante (+18)',
-  custom: 'Personalizado',
-};
-
 export default function StatsScreen({ stats, sessionScores = [], onBack }: Props) {
+  const { width } = useWindowDimensions();
   const { theme } = useTheme();
-  const sortedPlayers = [...stats.currentSession].sort((a, b) => b.timesSelected - a.timesSelected);
+  const { tr } = useLanguage();
+  const isDesktop = width >= 820;
+
+  const categoryNames: Record<string, string> = {
+    classic: tr('Clásico', 'Classic'),
+    romantic: tr('Romántico', 'Romantic'),
+    party: tr('Fiesta', 'Party'),
+    nsfw: tr('Picante (+18)', 'Spicy (18+)'),
+    custom: tr('Personalizado', 'Custom'),
+  };
+
+  const sortedPlayers = [...stats.currentSession].sort(
+    (a, b) => b.timesSelected - a.timesSelected
+  );
   const sortedScores = [...sessionScores].sort((a, b) => b.points - a.points);
   const mostSelectedPlayer = sortedPlayers[0];
 
@@ -30,20 +45,242 @@ export default function StatsScreen({ stats, sessionScores = [], onBack }: Props
   const totalLevelRounds = loveCount + mildCount + spicyCount + extremeCount;
   const barDenominator = Math.max(totalLevelRounds, 1);
 
-  return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel="Volver"
-        >
-          <Text style={styles.backButtonText}>← Volver</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Estadísticas</Text>
-        <View style={{ width: 68 }} />
+  const levelRows: Array<{
+    label: string;
+    count: number;
+    color: string;
+    icon: ModernIconName;
+  }> = [
+    {
+      label: tr('Enamorarse', 'Fall in Love'),
+      count: loveCount,
+      color: '#F472B6',
+      icon: 'heart',
+    },
+    {
+      label: tr('Suave', 'Mild'),
+      count: mildCount,
+      color: '#34D399',
+      icon: 'sparkles',
+    },
+    {
+      label: tr('Picante', 'Spicy'),
+      count: spicyCount,
+      color: '#FB923C',
+      icon: 'flame',
+    },
+    {
+      label: tr('Extremo', 'Extreme'),
+      count: extremeCount,
+      color: theme.colors.primary,
+      icon: 'zap',
+    },
+  ];
+
+  const leftColumn = (
+    <View style={isDesktop ? styles.column : undefined}>
+      {/* Overview */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>{tr('RESUMEN GENERAL', 'OVERVIEW')}</Text>
+        <View style={styles.statsGrid}>
+          <OpticMeshCard
+            tone="extreme"
+            luminous
+            style={styles.statCardWrap}
+            contentStyle={styles.statCardInner}
+          >
+            <ModernIcon name="flame" size={20} color={theme.colors.primary} strokeWidth={1.85} />
+            <Text style={[styles.statValue, { color: theme.colors.primary }]}>
+              {stats.totalRounds}
+            </Text>
+            <Text style={styles.statLabel}>{tr('Rondas Totales', 'Total Rounds')}</Text>
+          </OpticMeshCard>
+
+          <OpticMeshCard
+            tone="sapphire"
+            luminous
+            style={styles.statCardWrap}
+            contentStyle={styles.statCardInner}
+          >
+            <ModernIcon name="users" size={20} color="#60A5FA" strokeWidth={1.85} />
+            <Text style={[styles.statValue, { color: '#60A5FA' }]}>
+              {Math.max(stats.totalPlayers, stats.currentSession.length, sessionScores.length)}
+            </Text>
+            <Text style={styles.statLabel}>{tr('Jugadores', 'Players')}</Text>
+          </OpticMeshCard>
+        </View>
       </View>
+
+      {/* Level Distribution */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>{tr('NIVELES JUGADOS', 'LEVELS PLAYED')}</Text>
+        <OpticMeshCard tone="obsidian" contentStyle={styles.barsCardInner}>
+          {levelRows.map((row) => (
+            <View key={row.label} style={styles.barRow}>
+              <View style={styles.barLabelCol}>
+                <ModernIcon name={row.icon} size={15} color={row.color} strokeWidth={2} />
+                <Text style={styles.barLabel} numberOfLines={1}>
+                  {row.label}
+                </Text>
+              </View>
+              <View style={styles.barBackground}>
+                <View
+                  style={[
+                    styles.barFill,
+                    {
+                      width: `${(row.count / barDenominator) * 100}%`,
+                      backgroundColor: row.color,
+                    },
+                  ]}
+                />
+              </View>
+              <Text style={styles.barValue}>{row.count}</Text>
+            </View>
+          ))}
+        </OpticMeshCard>
+      </View>
+
+      {/* Category Distribution */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>{tr('CATEGORÍAS', 'CATEGORIES')}</Text>
+        <View style={styles.categoryGrid}>
+          {Object.entries(stats.categoryDistribution).map(([category, count]) => (
+            <OpticMeshCard
+              key={category}
+              tone="obsidian"
+              style={styles.categoryCardWrap}
+              contentStyle={styles.categoryCardInner}
+            >
+              <Text style={[styles.categoryValue, { color: theme.colors.primary }]}>{count}</Text>
+              <Text style={styles.categoryLabel}>
+                {categoryNames[category] || category.charAt(0).toUpperCase() + category.slice(1)}
+              </Text>
+            </OpticMeshCard>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+
+  const rightColumn = (
+    <View style={isDesktop ? styles.column : undefined}>
+      {/* Live Named Scoreboard */}
+      {sortedScores.length > 0 && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{tr('MARCADOR ACTUAL', 'CURRENT SCOREBOARD')}</Text>
+          <OpticMeshCard tone="obsidian">
+            {sortedScores.map((entry, index) => (
+              <React.Fragment key={entry.key}>
+                {index > 0 && <View style={styles.rowDivider} />}
+                <View style={styles.playerRow}>
+                  <View style={styles.playerRankSlot}>
+                    {index === 0 ? (
+                      <ModernIcon name="crown" size={18} color="#FACC15" strokeWidth={1.9} />
+                    ) : (
+                      <Text style={[styles.playerRank, { color: theme.colors.primary }]}>
+                        #{index + 1}
+                      </Text>
+                    )}
+                  </View>
+                  <View style={[styles.playerColor, { backgroundColor: entry.color }]} />
+                  <View style={styles.playerStats}>
+                    <Text style={styles.playerName}>{entry.name}</Text>
+                    <Text style={styles.playerSubStat}>
+                      {tr('Cumplidos', 'Done')}: {entry.completed} · {tr('Racha', 'Streak')}:{' '}
+                      {entry.bestStreak}
+                      {entry.drinks > 0 ? ` · ${tr('Tragos', 'Shots')}: ${entry.drinks}` : ''}
+                    </Text>
+                  </View>
+                  <Text style={[styles.pointsText, { color: theme.colors.primary }]}>
+                    {entry.points} pts
+                  </Text>
+                </View>
+              </React.Fragment>
+            ))}
+          </OpticMeshCard>
+        </View>
+      )}
+
+      {/* Historical Player Stats */}
+      {sortedPlayers.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>
+            {tr('PARTICIPACIÓN POR DEDO', 'FINGER PARTICIPATION')}
+          </Text>
+
+          {mostSelectedPlayer && (
+            <OpticMeshCard
+              tone="extreme"
+              luminous
+              accentGlow={mostSelectedPlayer.color}
+              borderColor={theme.colors.primary}
+              style={styles.mvpCardWrap}
+              contentStyle={styles.mvpCardInner}
+            >
+              <ModernIcon name="crown" size={26} color="#FACC15" strokeWidth={1.8} />
+              <Text style={styles.mvpTitle}>{tr('Más Elegido', 'Most Selected')}</Text>
+              <View style={[styles.mvpColor, { backgroundColor: mostSelectedPlayer.color }]} />
+              <Text style={styles.mvpCount}>
+                {mostSelectedPlayer.timesSelected}{' '}
+                {mostSelectedPlayer.timesSelected === 1 ? tr('vez', 'time') : tr('veces', 'times')}
+              </Text>
+            </OpticMeshCard>
+          )}
+
+          <OpticMeshCard tone="obsidian">
+            {sortedPlayers.map((player, index) => (
+              <React.Fragment key={player.playerId}>
+                {index > 0 && <View style={styles.rowDivider} />}
+                <View style={styles.playerRow}>
+                  <View style={styles.playerRankSlot}>
+                    <Text style={[styles.playerRank, { color: theme.colors.primary }]}>
+                      #{index + 1}
+                    </Text>
+                  </View>
+                  <View style={[styles.playerColor, { backgroundColor: player.color }]} />
+                  <View style={styles.playerStats}>
+                    <Text style={styles.playerStat}>
+                      {tr('Elegido', 'Picked')}: {player.timesSelected}{' '}
+                      {player.timesSelected === 1 ? tr('vez', 'time') : tr('veces', 'times')}
+                    </Text>
+                    <Text style={styles.playerSubStat}>
+                      {tr('Completados', 'Done')}: {player.daresCompleted} ·{' '}
+                      {tr('Saltados', 'Skipped')}: {player.daresSkipped}
+                    </Text>
+                  </View>
+                </View>
+              </React.Fragment>
+            ))}
+          </OpticMeshCard>
+        </View>
+      ) : (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{tr('ACTIVIDAD', 'ACTIVITY')}</Text>
+          <OpticMeshCard tone="obsidian" contentStyle={styles.emptySectionInner}>
+            <ModernIcon name="bar-chart" size={32} color="#71717A" strokeWidth={1.6} />
+            <Text style={styles.emptyTitle}>
+              {tr('Aún no hay rondas registradas', 'No rounds recorded yet')}
+            </Text>
+            <Text style={styles.emptySubtitle}>
+              {tr(
+                'Juega tu primera ronda para ver el ranking de jugadores y estadísticas aquí.',
+                'Play your first round to see player rankings and stats here.'
+              )}
+            </Text>
+          </OpticMeshCard>
+        </View>
+      )}
+    </View>
+  );
+
+  return (
+    <View style={styles.container}>
+      <OpticAmbientGlow color={theme.colors.primary} intensity={0.2} />
+      <OpticHeader
+        title={tr('Estadísticas', 'Stats')}
+        backLabel={tr('Volver', 'Back')}
+        onBack={onBack}
+      />
 
       <ScrollView
         style={styles.scrollView}
@@ -51,240 +288,16 @@ export default function StatsScreen({ stats, sessionScores = [], onBack }: Props
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.innerContent}>
-          {/* Overview */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Resumen General</Text>
-            <View style={styles.statsGrid}>
-              <View
-                style={[
-                  styles.statCard,
-                  {
-                    backgroundColor: theme.colors.cardBackground,
-                    borderColor: theme.colors.borderColor,
-                  },
-                ]}
-              >
-                <Text style={[styles.statValue, { color: theme.colors.primary }]}>
-                  {stats.totalRounds}
-                </Text>
-                <Text style={styles.statLabel}>Rondas Totales</Text>
-              </View>
-              <View
-                style={[
-                  styles.statCard,
-                  {
-                    backgroundColor: theme.colors.cardBackground,
-                    borderColor: theme.colors.borderColor,
-                  },
-                ]}
-              >
-                <Text style={[styles.statValue, { color: theme.colors.primary }]}>
-                  {Math.max(stats.totalPlayers, stats.currentSession.length, sessionScores.length)}
-                </Text>
-                <Text style={styles.statLabel}>Jugadores</Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Live Named Scoreboard */}
-          {sortedScores.length > 0 && (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Marcador de la Fiesta Actual</Text>
-              {sortedScores.map((entry, index) => (
-                <View
-                  key={entry.key}
-                  style={[
-                    styles.playerRow,
-                    {
-                      backgroundColor: theme.colors.cardBackground,
-                      borderColor: index === 0 ? theme.colors.primary : theme.colors.borderColor,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.playerRank, { color: theme.colors.primary }]}>
-                    {index === 0 ? '👑' : `#${index + 1}`}
-                  </Text>
-                  <View style={[styles.playerColor, { backgroundColor: entry.color }]} />
-                  <View style={styles.playerStats}>
-                    <Text style={styles.playerName}>{entry.name}</Text>
-                    <Text style={styles.playerSubStat}>
-                      Cumplidos: {entry.completed} · Racha máx: {entry.bestStreak}
-                      {entry.drinks > 0 ? ` · Tragos: ${entry.drinks}` : ''}
-                    </Text>
-                  </View>
-                  <Text style={[styles.pointsText, { color: theme.colors.primary }]}>
-                    {entry.points} pts
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
-
-          {/* Level Distribution */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Niveles Jugados</Text>
-            <View style={styles.barContainer}>
-              <View style={styles.barRow}>
-                <Text style={styles.barLabel}>💞 Enamorarse</Text>
-                <View style={[styles.barBackground, { backgroundColor: theme.colors.cardBackground }]}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        width: `${(loveCount / barDenominator) * 100}%`,
-                        backgroundColor: '#FF75A0',
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.barValue}>{loveCount}</Text>
-              </View>
-
-              <View style={styles.barRow}>
-                <Text style={styles.barLabel}>🌶️ Suave</Text>
-                <View style={[styles.barBackground, { backgroundColor: theme.colors.cardBackground }]}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        width: `${(mildCount / barDenominator) * 100}%`,
-                        backgroundColor: '#06FFA5',
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.barValue}>{mildCount}</Text>
-              </View>
-
-              <View style={styles.barRow}>
-                <Text style={styles.barLabel}>🌶️🌶️ Picante</Text>
-                <View style={[styles.barBackground, { backgroundColor: theme.colors.cardBackground }]}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        width: `${(spicyCount / barDenominator) * 100}%`,
-                        backgroundColor: '#FF6B35',
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.barValue}>{spicyCount}</Text>
-              </View>
-
-              <View style={styles.barRow}>
-                <Text style={styles.barLabel}>🌶️🌶️🌶️ Extremo</Text>
-                <View style={[styles.barBackground, { backgroundColor: theme.colors.cardBackground }]}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        width: `${(extremeCount / barDenominator) * 100}%`,
-                        backgroundColor: theme.colors.primary,
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.barValue}>{extremeCount}</Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Category Distribution */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Categorías Jugadas</Text>
-            <View style={styles.categoryGrid}>
-              {Object.entries(stats.categoryDistribution).map(([category, count]) => (
-                <View
-                  key={category}
-                  style={[
-                    styles.categoryCard,
-                    {
-                      backgroundColor: theme.colors.cardBackground,
-                      borderColor: theme.colors.borderColor,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.categoryValue, { color: theme.colors.primary }]}>
-                    {count}
-                  </Text>
-                  <Text style={styles.categoryLabel}>
-                    {CATEGORY_NAMES[category] || (category.charAt(0).toUpperCase() + category.slice(1))}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
-          {/* Historical Player Stats */}
-          {sortedPlayers.length > 0 ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Participación por Dedo</Text>
-              {mostSelectedPlayer && (
-                <View
-                  style={[
-                    styles.mvpCard,
-                    {
-                      borderColor: theme.colors.primary,
-                      backgroundColor: theme.colors.cardBackground,
-                    },
-                  ]}
-                >
-                  <Text style={styles.mvpEmoji}>👑</Text>
-                  <Text style={styles.mvpTitle}>Más Elegido</Text>
-                  <View
-                    style={[styles.mvpColor, { backgroundColor: mostSelectedPlayer.color }]}
-                  />
-                  <Text style={styles.mvpCount}>
-                    {mostSelectedPlayer.timesSelected} {mostSelectedPlayer.timesSelected === 1 ? 'vez' : 'veces'}
-                  </Text>
-                </View>
-              )}
-
-              {sortedPlayers.map((player, index) => (
-                <View
-                  key={player.playerId}
-                  style={[
-                    styles.playerRow,
-                    {
-                      backgroundColor: theme.colors.cardBackground,
-                      borderColor: theme.colors.borderColor,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.playerRank, { color: theme.colors.primary }]}>
-                    #{index + 1}
-                  </Text>
-                  <View
-                    style={[styles.playerColor, { backgroundColor: player.color }]}
-                  />
-                  <View style={styles.playerStats}>
-                    <Text style={styles.playerStat}>
-                      Elegido: {player.timesSelected} {player.timesSelected === 1 ? 'vez' : 'veces'}
-                    </Text>
-                    <Text style={styles.playerSubStat}>
-                      Completados: {player.daresCompleted} · Saltados: {player.daresSkipped}
-                    </Text>
-                  </View>
-                </View>
-              ))}
+          {isDesktop ? (
+            <View style={styles.twoColGrid}>
+              {leftColumn}
+              {rightColumn}
             </View>
           ) : (
-            <View
-              style={[
-                styles.emptySection,
-                {
-                  backgroundColor: theme.colors.cardBackground,
-                  borderColor: theme.colors.borderColor,
-                },
-              ]}
-            >
-              <Text style={styles.emptyEmoji}>🎲</Text>
-              <Text style={styles.emptyTitle}>Aún no hay rondas registradas</Text>
-              <Text style={styles.emptySubtitle}>
-                Juega tu primera ronda para ver el ranking de jugadores y estadísticas aquí.
-              </Text>
-            </View>
+            <>
+              {leftColumn}
+              {rightColumn}
+            </>
           )}
         </View>
       </ScrollView>
@@ -295,126 +308,97 @@ export default function StatsScreen({ stats, sessionScores = [], onBack }: Props
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 48,
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-  },
-  backButton: {
-    padding: 10,
-    minHeight: 44,
-    justifyContent: 'center',
-  },
-  backButtonText: {
-    color: '#fff',
-    fontSize: 17,
-    fontWeight: '600',
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#fff',
+    backgroundColor: '#000000',
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingBottom: 40,
+    paddingTop: 22,
+    paddingBottom: 52,
     alignItems: 'center',
   },
   innerContent: {
     width: '100%',
-    maxWidth: 720,
+    maxWidth: 1000,
+  },
+  twoColGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 24,
+  },
+  column: {
+    flex: 1,
   },
   section: {
-    marginBottom: 28,
-  },
-  emptySection: {
-    borderRadius: 16,
-    padding: 28,
-    alignItems: 'center',
-    borderWidth: 1,
-    marginBottom: 30,
-  },
-  emptyEmoji: {
-    fontSize: 38,
-    marginBottom: 10,
-  },
-  emptyTitle: {
-    color: '#fff',
-    fontSize: 17,
-    fontWeight: '700',
-    marginBottom: 6,
-    textAlign: 'center',
-  },
-  emptySubtitle: {
-    color: '#999',
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 20,
+    marginBottom: 26,
   },
   sectionTitle: {
-    fontSize: 19,
+    fontSize: 11,
     fontWeight: '800',
-    color: '#fff',
-    marginBottom: 14,
+    color: '#71717A',
+    letterSpacing: 1.4,
+    marginBottom: 12,
   },
   statsGrid: {
     flexDirection: 'row',
-    gap: 14,
+    gap: 12,
   },
-  statCard: {
+  statCardWrap: {
     flex: 1,
+  },
+  statCardInner: {
     padding: 20,
-    borderRadius: 16,
     alignItems: 'center',
-    borderWidth: 1,
+    gap: 6,
   },
   statValue: {
     fontSize: 36,
     fontWeight: '800',
-    marginBottom: 5,
     fontVariant: ['tabular-nums'],
   },
   statLabel: {
-    fontSize: 13,
-    color: '#BBB',
+    fontSize: 12,
+    color: '#A1A1AA',
     fontWeight: '600',
   },
-  barContainer: {
-    gap: 13,
+  barsCardInner: {
+    padding: 18,
+    gap: 14,
   },
   barRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
+  barLabelCol: {
+    width: 114,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   barLabel: {
-    width: 118,
+    flex: 1,
     fontSize: 13,
-    color: '#fff',
+    color: '#E4E4E7',
     fontWeight: '600',
   },
   barBackground: {
     flex: 1,
-    height: 22,
-    borderRadius: 11,
+    height: 8,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 4,
     overflow: 'hidden',
   },
   barFill: {
     height: '100%',
-    borderRadius: 11,
+    borderRadius: 4,
   },
   barValue: {
-    width: 34,
-    fontSize: 14,
-    color: '#fff',
+    width: 30,
+    fontSize: 13,
+    color: '#FFFFFF',
     fontWeight: '700',
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
@@ -424,13 +408,13 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
   },
-  categoryCard: {
-    padding: 15,
-    borderRadius: 12,
-    alignItems: 'center',
+  categoryCardWrap: {
     minWidth: '47%',
     flexGrow: 1,
-    borderWidth: 1,
+  },
+  categoryCardInner: {
+    padding: 16,
+    alignItems: 'center',
   },
   categoryValue: {
     fontSize: 24,
@@ -440,82 +424,107 @@ const styles = StyleSheet.create({
   },
   categoryLabel: {
     fontSize: 12,
-    color: '#BBB',
+    color: '#A1A1AA',
     fontWeight: '600',
   },
-  mvpCard: {
-    borderWidth: 1.5,
-    padding: 20,
-    borderRadius: 16,
-    alignItems: 'center',
-    marginBottom: 14,
+  mvpCardWrap: {
+    marginBottom: 12,
   },
-  mvpEmoji: {
-    fontSize: 38,
-    marginBottom: 8,
+  mvpCardInner: {
+    padding: 20,
+    alignItems: 'center',
+    gap: 8,
   },
   mvpTitle: {
-    fontSize: 14,
-    color: '#BBB',
-    marginBottom: 10,
-    fontWeight: '600',
+    fontSize: 11.5,
+    color: '#D4D4D8',
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
   },
   mvpColor: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    marginBottom: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.4)',
   },
   mvpCount: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#fff',
+    color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    marginHorizontal: 16,
   },
   playerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 14,
-    borderRadius: 12,
-    marginBottom: 10,
     gap: 12,
-    borderWidth: 1,
+  },
+  playerRankSlot: {
+    width: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   playerRank: {
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '800',
-    width: 32,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
   playerColor: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
   },
   playerStats: {
     flex: 1,
   },
   playerName: {
     fontSize: 15,
-    fontWeight: '800',
-    color: '#fff',
+    fontWeight: '700',
+    color: '#FFFFFF',
     marginBottom: 2,
   },
   playerStat: {
     fontSize: 14,
-    color: '#fff',
+    color: '#FFFFFF',
     fontWeight: '600',
     marginBottom: 2,
   },
   playerSubStat: {
     fontSize: 12,
-    color: 'rgba(255,255,255,0.7)',
+    color: '#A1A1AA',
     fontVariant: ['tabular-nums'],
   },
   pointsText: {
     fontSize: 15,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
+  },
+  emptySectionInner: {
+    padding: 32,
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  emptySubtitle: {
+    color: '#A1A1AA',
+    fontSize: 13.5,
+    textAlign: 'center',
+    lineHeight: 20,
+    maxWidth: 360,
   },
 });

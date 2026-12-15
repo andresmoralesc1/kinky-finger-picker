@@ -7,17 +7,42 @@ import {
   TouchableOpacity,
   useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Theme, ThemeName, THEMES, isThemeUnlocked } from '../utils/themes';
 import { UserProgress } from '../types';
 import { soundManager } from '../utils/sounds';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  OpticAmbientGlow,
+  OpticHeader,
+  OpticMeshCard,
+  SilkMeshBanner,
+} from '../components/ui/OpticSurface';
+import { ModernIcon, ModernIconName } from '../components/ui/ModernIcon';
 
 interface Props {
   currentTheme: ThemeName;
   userProgress: UserProgress;
   onSelectTheme: (theme: ThemeName) => void;
   onBack: () => void;
+}
+
+function getThemeIcon(themeId: ThemeName): ModernIconName {
+  switch (themeId) {
+    case 'neon':
+      return 'zap';
+    case 'sunset':
+      return 'flame';
+    case 'pastel':
+      return 'sparkles';
+    case 'ocean':
+      return 'globe';
+    case 'dark':
+      return 'crown';
+    case 'default':
+    default:
+      return 'palette';
+  }
 }
 
 export default function ThemesScreen({
@@ -28,7 +53,10 @@ export default function ThemesScreen({
 }: Props) {
   const { width } = useWindowDimensions();
   const { theme: activeTheme } = useTheme();
-  const isSingleColumn = width < 400;
+  const { lang, tr } = useLanguage();
+
+  const isThreeColumn = width >= 840;
+  const isSingleColumn = width < 460;
 
   const handleSelectTheme = (themeName: ThemeName) => {
     const theme = THEMES[themeName];
@@ -44,31 +72,21 @@ export default function ThemesScreen({
   };
 
   const themesList = Object.values(THEMES);
-  const unlockedCount = themesList.filter(t => isThemeUnlocked(t, userProgress)).length;
+  const unlockedCount = themesList.filter((t) => isThemeUnlocked(t, userProgress)).length;
 
   return (
-    <View style={[styles.container, { backgroundColor: activeTheme.colors.background }]}>
-      <LinearGradient
-        colors={activeTheme.colors.gradients.primary}
-        style={styles.header}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-      >
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel="Volver"
-        >
-          <Text style={styles.backText}>← Volver</Text>
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>🎨 Temas Visuales</Text>
-        <View style={styles.headerBadge}>
-          <Text style={styles.headerBadgeText}>
+    <View style={styles.container}>
+      <OpticAmbientGlow color={activeTheme.colors.primary} intensity={0.22} />
+      <OpticHeader
+        title={tr('Temas OLED', 'OLED Themes')}
+        backLabel={tr('Volver', 'Back')}
+        onBack={onBack}
+        rightSlot={
+          <Text style={[styles.headerCount, { color: activeTheme.colors.primary }]}>
             {unlockedCount}/{themesList.length}
           </Text>
-        </View>
-      </LinearGradient>
+        }
+      />
 
       <ScrollView
         style={styles.scrollView}
@@ -77,71 +95,102 @@ export default function ThemesScreen({
       >
         <View style={styles.innerContent}>
           <Text style={styles.introText}>
-            Personaliza los colores de toda la app. Desbloquea nuevos temas subiendo de nivel, jugando rondas y consiguiendo logros.
+            {tr(
+              'Todos los temas mantienen negro puro #000000 para pantallas OLED. Desbloquea acentos jugando rondas y logros.',
+              'All themes preserve true-black #000000 for OLED displays. Unlock luminous accents by playing rounds and earning achievements.'
+            )}
           </Text>
 
           <View style={[styles.themesGrid, isSingleColumn && styles.themesGridSingle]}>
             {themesList.map((theme: Theme) => {
               const unlocked = isThemeUnlocked(theme, userProgress);
               const isSelected = currentTheme === theme.id;
+              const name = lang === 'en' && theme.nameEn ? theme.nameEn : theme.name;
+              const description =
+                lang === 'en' && theme.descriptionEn ? theme.descriptionEn : theme.description;
+              const unlockLabel =
+                lang === 'en' && theme.unlockRequirement.labelEn
+                  ? theme.unlockRequirement.labelEn
+                  : theme.unlockRequirement.label;
 
               return (
                 <TouchableOpacity
                   key={theme.id}
                   style={[
-                    styles.themeCard,
+                    styles.themeCardTouch,
+                    isThreeColumn && styles.themeCardThird,
                     isSingleColumn && styles.themeCardFull,
-                    {
-                      backgroundColor: theme.colors.cardBackground,
-                      borderColor: isSelected ? theme.colors.primary : 'rgba(255,255,255,0.12)',
-                    },
                     !unlocked && styles.lockedCard,
                   ]}
                   onPress={() => handleSelectTheme(theme.id)}
-                  activeOpacity={unlocked ? 0.85 : 1}
+                  activeOpacity={unlocked ? 0.86 : 1}
                   accessibilityRole="button"
-                  accessibilityLabel={`Tema ${theme.name}${isSelected ? ', activo' : ''}${!unlocked ? ', bloqueado' : ''}`}
+                  accessibilityLabel={`${name}${isSelected ? tr(', activo', ', active') : ''}${!unlocked ? tr(', bloqueado', ', locked') : ''}`}
                 >
-                  <LinearGradient
-                    colors={theme.colors.gradients.primary}
-                    style={styles.themePreview}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
+                  <OpticMeshCard
+                    tone="obsidian"
+                    accentGlow={isSelected ? theme.colors.primary : undefined}
+                    secondaryGlow={theme.colors.playerColors[1]}
+                    luminous={isSelected}
+                    borderColor={isSelected ? theme.colors.primary : 'rgba(255,255,255,0.1)'}
+                    contentStyle={styles.themeCardInner}
                   >
-                    <Text style={styles.themeEmoji}>{theme.emoji}</Text>
-                    {isSelected && (
-                      <View style={styles.selectedBadge}>
-                        <Text style={styles.selectedText}>✓ Activo</Text>
-                      </View>
-                    )}
-                    {!unlocked && (
-                      <View style={styles.lockOverlayBadge}>
-                        <Text style={styles.lockOverlayText}>🔒</Text>
-                      </View>
-                    )}
-                  </LinearGradient>
-
-                  <View style={styles.themeInfo}>
-                    <Text style={styles.themeName}>{theme.name}</Text>
-                    <Text style={styles.themeDescription} numberOfLines={2}>
-                      {theme.description}
-                    </Text>
-
-                    {unlocked ? (
-                      <View style={styles.colorPalette}>
-                        {theme.colors.playerColors.slice(0, 5).map((color, index) => (
-                          <View
-                            key={index}
-                            style={[styles.colorDot, { backgroundColor: color }]}
+                    <SilkMeshBanner
+                      colors={theme.colors.gradients.primary}
+                      bloomColors={theme.colors.playerColors}
+                      style={styles.themePreview}
+                    >
+                      <View style={styles.previewTopRow}>
+                        <ModernIcon
+                          name={getThemeIcon(theme.id)}
+                          size={22}
+                          color="rgba(255,255,255,0.94)"
+                          strokeWidth={1.7}
+                        />
+                        {isSelected ? (
+                          <View style={styles.selectedIndicator}>
+                            <ModernIcon name="check" size={14} color="#34D399" strokeWidth={2.5} />
+                            <Text style={styles.selectedText}>{tr('Activo', 'Active')}</Text>
+                          </View>
+                        ) : !unlocked ? (
+                          <ModernIcon
+                            name="lock"
+                            size={16}
+                            color="rgba(255,255,255,0.8)"
+                            strokeWidth={1.9}
                           />
-                        ))}
+                        ) : null}
                       </View>
-                    ) : (
-                      <View style={styles.lockInfo}>
-                        <Text style={styles.lockText}>{theme.unlockRequirement.label}</Text>
+
+                      <View style={styles.previewBottomRow}>
+                        <Text style={styles.previewTitle} numberOfLines={1}>
+                          {name}
+                        </Text>
                       </View>
-                    )}
-                  </View>
+                    </SilkMeshBanner>
+
+                    <View style={styles.themeInfo}>
+                      <Text style={styles.themeDescription} numberOfLines={2}>
+                        {description}
+                      </Text>
+
+                      {unlocked ? (
+                        <View style={styles.colorPalette}>
+                          {theme.colors.playerColors.slice(0, 5).map((color, index) => (
+                            <View
+                              key={index}
+                              style={[styles.colorDot, { backgroundColor: color }]}
+                            />
+                          ))}
+                        </View>
+                      ) : (
+                        <View style={styles.lockRow}>
+                          <ModernIcon name="lock" size={13} color="#FBBF24" strokeWidth={2} />
+                          <Text style={styles.lockText}>{unlockLabel}</Text>
+                        </View>
+                      )}
+                    </View>
+                  </OpticMeshCard>
                 </TouchableOpacity>
               );
             })}
@@ -155,162 +204,133 @@ export default function ThemesScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#050205',
+    backgroundColor: '#000000',
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 50,
-    paddingBottom: 20,
-    paddingHorizontal: 20,
-  },
-  backButton: {
-    padding: 8,
-    minHeight: 44,
-    justifyContent: 'center',
-  },
-  backText: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#FFF',
-  },
-  headerBadge: {
-    backgroundColor: 'rgba(0,0,0,0.28)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-  },
-  headerBadgeText: {
-    color: '#FFF',
+  headerCount: {
     fontSize: 14,
     fontWeight: '800',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
     padding: 20,
-    paddingBottom: 40,
+    paddingBottom: 48,
     alignItems: 'center',
   },
   innerContent: {
     width: '100%',
-    maxWidth: 680,
+    maxWidth: 1020,
   },
   introText: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 14,
+    color: '#A1A1AA',
+    fontSize: 13.5,
     lineHeight: 20,
-    marginBottom: 20,
+    marginBottom: 22,
     textAlign: 'center',
+    maxWidth: 620,
+    alignSelf: 'center',
   },
   themesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
     gap: 14,
   },
   themesGridSingle: {
     flexDirection: 'column',
   },
-  themeCard: {
-    width: '47.5%',
-    borderRadius: 20,
-    padding: 12,
-    borderWidth: 2,
+  themeCardTouch: {
+    width: '48.4%',
+  },
+  themeCardThird: {
+    width: '31.9%',
   },
   themeCardFull: {
     width: '100%',
   },
+  themeCardInner: {
+    padding: 12,
+  },
   lockedCard: {
-    opacity: 0.62,
+    opacity: 0.64,
   },
   themePreview: {
     width: '100%',
-    height: 92,
+    height: 112,
     borderRadius: 14,
-    justifyContent: 'center',
+    padding: 14,
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  previewTopRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 10,
-    position: 'relative',
+    justifyContent: 'space-between',
   },
-  themeEmoji: {
-    fontSize: 40,
-  },
-  selectedBadge: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    backgroundColor: '#10B981',
+  selectedIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.45)',
   },
   selectedText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
-    color: '#03120D',
+    color: '#34D399',
+    letterSpacing: 0.3,
   },
-  lockOverlayBadge: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
+  previewBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
   },
-  lockOverlayText: {
-    fontSize: 14,
+  previewTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.3,
   },
   themeInfo: {
-    alignItems: 'center',
-  },
-  themeName: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#FFF',
-    marginBottom: 4,
-    textAlign: 'center',
+    paddingHorizontal: 4,
+    paddingBottom: 4,
   },
   themeDescription: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.68)',
-    textAlign: 'center',
-    lineHeight: 16,
-    marginBottom: 10,
-    minHeight: 32,
+    fontSize: 12.5,
+    color: '#A1A1AA',
+    lineHeight: 17,
+    marginBottom: 12,
+    minHeight: 34,
   },
   colorPalette: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 6,
+    alignItems: 'center',
+    gap: 7,
   },
   colorDot: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.7)',
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
   },
-  lockInfo: {
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
+  lockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   lockText: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: '#FBBF24',
     fontWeight: '700',
-    textAlign: 'center',
+    flex: 1,
   },
 });

@@ -1,10 +1,17 @@
 import React, { useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import ViewShot from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { IntensityLevel } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  OpticMeshCard,
+  SilkMeshBanner,
+  getToneForLevel,
+  OPTIC_TONES,
+} from './ui/OpticSurface';
+import { ModernIcon, ModernIconName } from './ui/ModernIcon';
 
 interface ShareCardProps {
   title: string;
@@ -20,47 +27,68 @@ interface ShareCardProps {
   onClose: () => void;
 }
 
-export default function ShareCard({ title, subtitle, emoji, stats, onShareSuccess, onClose }: ShareCardProps) {
+function getLevelIcon(level?: IntensityLevel): ModernIconName {
+  switch (level) {
+    case 'love':
+      return 'heart';
+    case 'mild':
+      return 'sparkles';
+    case 'spicy':
+      return 'flame';
+    case 'extreme':
+      return 'zap';
+    default:
+      return 'sparkles';
+  }
+}
+
+export default function ShareCard({
+  title,
+  subtitle,
+  emoji,
+  stats,
+  onShareSuccess,
+  onClose,
+}: ShareCardProps) {
   const { theme } = useTheme();
+  const { tr } = useLanguage();
   const viewShotRef = useRef<ViewShot>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const LEVEL_LABELS: Record<IntensityLevel, string> = {
-    love: 'Enamorarse',
-    mild: 'Suave',
-    spicy: 'Picante',
-    extreme: 'Extremo',
+  const levelLabels: Record<IntensityLevel, string> = {
+    love: tr('Enamorarse', 'Fall in Love'),
+    mild: tr('Suave', 'Mild'),
+    spicy: tr('Picante', 'Spicy'),
+    extreme: tr('Extremo', 'Extreme'),
   };
 
-  const getLevelEmoji = (level: IntensityLevel) => {
-    switch (level) {
-      case 'love': return '💞';
-      case 'mild': return '🌶️';
-      case 'spicy': return '🌶️🌶️';
-      case 'extreme': return '🌶️🌶️🌶️';
-    }
-  };
+  const tone = stats?.level ? getToneForLevel(stats.level) : 'extreme';
+  const toneTokens = OPTIC_TONES[tone];
 
   const handleShare = async () => {
-    const shareText = `${emoji} ${title}${subtitle ? `\n\n"${subtitle}"` : ''}${stats?.level ? `\nNivel: ${LEVEL_LABELS[stats.level]}` : ''}`;
+    const shareText = `${emoji ? `${emoji} ` : ''}${title}${subtitle ? `\n\n"${subtitle}"` : ''}${
+      stats?.level ? `\n${tr('Nivel', 'Level')}: ${levelLabels[stats.level]}` : ''
+    }`;
 
     if (Platform.OS === 'web') {
       try {
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
           await navigator.share({ title, text: shareText });
-          setStatusMessage('✓ Compartido');
+          setStatusMessage(tr('Compartido', 'Shared'));
           onShareSuccess?.();
           return;
         }
         if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(shareText);
-          setStatusMessage('✓ Reto copiado al portapapeles');
+          setStatusMessage(tr('Copiado al portapapeles', 'Copied to clipboard'));
           onShareSuccess?.();
           return;
         }
-        setStatusMessage('Copia el texto manualmente desde la tarjeta');
+        setStatusMessage(tr('Copia el texto manualmente', 'Copy text manually'));
       } catch {
-        setStatusMessage('No se pudo compartir en este navegador');
+        setStatusMessage(
+          tr('No se pudo compartir en este navegador', 'Could not share in this browser')
+        );
       }
       return;
     }
@@ -73,82 +101,110 @@ export default function ShareCard({ title, subtitle, emoji, stats, onShareSucces
       if (isAvailable) {
         await Sharing.shareAsync(uri, {
           mimeType: 'image/png',
-          dialogTitle: '¡Comparte tu momento en Kinky Finger Picker!',
+          dialogTitle: tr('¡Comparte tu momento!', 'Share your moment!'),
         });
         onShareSuccess?.();
       } else {
-        setStatusMessage('Compartir no está disponible en este dispositivo');
+        setStatusMessage(
+          tr('Compartir no disponible en este dispositivo', 'Sharing unavailable on this device')
+        );
       }
-    } catch (error) {
-      console.error('Error sharing:', error);
-      setStatusMessage('No se pudo generar la imagen para compartir');
+    } catch {
+      setStatusMessage(tr('No se pudo generar la imagen', 'Could not capture share image'));
     }
   };
 
   return (
     <View style={styles.overlay}>
       <ViewShot ref={viewShotRef} options={{ format: 'png', quality: 0.9 }}>
-        <LinearGradient
-          colors={theme.colors.gradients.primary}
-          style={styles.card}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
+        <OpticMeshCard
+          tone={tone}
+          luminous
+          borderColor={toneTokens.border}
+          style={styles.cardWrap}
         >
-          {/* Content */}
-          <Text style={styles.emoji}>{emoji}</Text>
-          <Text style={styles.title}>{title}</Text>
-          {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+          <SilkMeshBanner
+            colors={[toneTokens.glow, toneTokens.secondaryGlow, '#07070B']}
+            bloomColors={[toneTokens.glow, toneTokens.accent, toneTokens.secondaryGlow]}
+            style={styles.silkHeader}
+          >
+            <ModernIcon
+              name={getLevelIcon(stats?.level)}
+              size={30}
+              color="#FFFFFF"
+              strokeWidth={1.7}
+            />
+            <Text style={styles.title}>{title.toUpperCase()}</Text>
+          </SilkMeshBanner>
 
-          {/* Stats */}
-          {stats && (
-            <View style={styles.statsContainer}>
-              {stats.rounds !== undefined && (
-                <View style={styles.statItem}>
-                  <Text style={styles.statValue}>{stats.rounds}</Text>
-                  <Text style={styles.statLabel}>Rondas</Text>
-                </View>
-              )}
-              {stats.level && (
-                <View style={styles.statItem}>
-                  <Text style={styles.statValue}>{getLevelEmoji(stats.level)}</Text>
-                  <Text style={styles.statLabel}>{LEVEL_LABELS[stats.level] || stats.level}</Text>
-                </View>
-              )}
-              {stats.timesSelected !== undefined && (
-                <View style={styles.statItem}>
-                  <Text style={styles.statValue}>{stats.timesSelected}x</Text>
-                  <Text style={styles.statLabel}>Elegido</Text>
-                </View>
-              )}
-              {stats.completionRate !== undefined && (
-                <View style={styles.statItem}>
-                  <Text style={styles.statValue}>{stats.completionRate}%</Text>
-                  <Text style={styles.statLabel}>Completado</Text>
-                </View>
-              )}
+          <View style={styles.cardBody}>
+            {subtitle && <Text style={styles.subtitle}>&ldquo;{subtitle}&rdquo;</Text>}
+
+            {stats && (
+              <View style={styles.statsContainer}>
+                {stats.rounds !== undefined && (
+                  <View style={styles.statItem}>
+                    <Text style={styles.statValue}>{stats.rounds}</Text>
+                    <Text style={styles.statLabel}>{tr('Rondas', 'Rounds')}</Text>
+                  </View>
+                )}
+                {stats.level && (
+                  <View style={styles.statItem}>
+                    <Text style={[styles.statValue, { color: toneTokens.accent }]}>
+                      {toneTokens.degree}
+                    </Text>
+                    <Text style={styles.statLabel}>{levelLabels[stats.level]}</Text>
+                  </View>
+                )}
+                {stats.timesSelected !== undefined && (
+                  <View style={styles.statItem}>
+                    <Text style={styles.statValue}>{stats.timesSelected}x</Text>
+                    <Text style={styles.statLabel}>{tr('Elegido', 'Picked')}</Text>
+                  </View>
+                )}
+                {stats.completionRate !== undefined && (
+                  <View style={styles.statItem}>
+                    <Text style={styles.statValue}>{stats.completionRate}%</Text>
+                    <Text style={styles.statLabel}>{tr('Completado', 'Done')}</Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            <View style={styles.branding}>
+              <Text style={styles.brandingText}>KINKY FINGER PICKER</Text>
             </View>
-          )}
-
-          {/* Branding */}
-          <View style={styles.branding}>
-            <Text style={styles.brandingText}>🌶️ Kinky Finger Picker</Text>
           </View>
-        </LinearGradient>
+        </OpticMeshCard>
       </ViewShot>
 
       {statusMessage && (
         <View style={styles.statusBanner}>
+          <ModernIcon name="check" size={14} color="#34D399" strokeWidth={2.4} />
           <Text style={styles.statusBannerText}>{statusMessage}</Text>
         </View>
       )}
 
-      {/* Action buttons (outside screenshot) */}
       <View style={styles.actions}>
-        <TouchableOpacity style={styles.shareButton} onPress={handleShare}>
-          <Text style={styles.shareButtonText}>{Platform.OS === 'web' ? '📋 Copiar / Compartir' : '📱 Compartir'}</Text>
+        <TouchableOpacity
+          style={[styles.shareButton, { backgroundColor: theme.colors.primary }]}
+          onPress={handleShare}
+          activeOpacity={0.86}
+        >
+          <ModernIcon
+            name={Platform.OS === 'web' ? 'copy' : 'share'}
+            size={16}
+            color="#FFFFFF"
+            strokeWidth={2.1}
+          />
+          <Text style={styles.shareButtonText}>
+            {Platform.OS === 'web'
+              ? tr('Copiar / Compartir', 'Copy / Share')
+              : tr('Compartir', 'Share')}
+          </Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-          <Text style={styles.closeButtonText}>Cerrar</Text>
+        <TouchableOpacity style={styles.closeButton} onPress={onClose} activeOpacity={0.8}>
+          <Text style={styles.closeButtonText}>{tr('Cerrar', 'Close')}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -162,126 +218,127 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.9)',
+    backgroundColor: 'rgba(0,0,0,0.92)',
     justifyContent: 'center',
     alignItems: 'center',
+    padding: 20,
     zIndex: 1000,
   },
-  card: {
-    width: 350,
-    minHeight: 400,
-    borderRadius: 30,
-    padding: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    elevation: 16,
+  cardWrap: {
+    width: 340,
   },
-  emoji: {
-    fontSize: 80,
-    marginBottom: 20,
+  silkHeader: {
+    paddingVertical: 22,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.1)',
   },
   title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#fff',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.8,
     textAlign: 'center',
-    marginBottom: 10,
-    textShadowColor: 'rgba(0,0,0,0.3)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 4,
+    color: '#FFFFFF',
+  },
+  cardBody: {
+    padding: 26,
+    alignItems: 'center',
   },
   subtitle: {
-    fontSize: 18,
-    color: '#fff',
+    fontSize: 19,
+    lineHeight: 28,
+    color: '#FFFFFF',
+    fontWeight: '700',
     textAlign: 'center',
-    marginBottom: 30,
-    opacity: 0.9,
+    marginBottom: 22,
   },
   statsContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
-    gap: 20,
-    marginTop: 20,
-    marginBottom: 30,
+    gap: 18,
+    marginBottom: 18,
   },
   statItem: {
     alignItems: 'center',
-    minWidth: 80,
+    minWidth: 70,
   },
   statValue: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 5,
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginBottom: 2,
+    fontVariant: ['tabular-nums'],
   },
   statLabel: {
-    fontSize: 14,
-    color: '#fff',
-    opacity: 0.8,
+    fontSize: 10.5,
+    color: '#A1A1AA',
     textTransform: 'uppercase',
+    fontWeight: '700',
+    letterSpacing: 0.7,
   },
   branding: {
-    marginTop: 20,
-    paddingTop: 20,
+    marginTop: 8,
+    paddingTop: 14,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.3)',
+    borderTopColor: 'rgba(255,255,255,0.08)',
+    width: '100%',
+    alignItems: 'center',
   },
   brandingText: {
-    fontSize: 16,
-    color: '#fff',
-    opacity: 0.8,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: 15,
-    marginTop: 30,
-  },
-  shareButton: {
-    backgroundColor: '#fff',
-    paddingVertical: 15,
-    paddingHorizontal: 40,
-    borderRadius: 25,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  shareButtonText: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#E50914',
-  },
-  closeButton: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    paddingVertical: 15,
-    paddingHorizontal: 40,
-    borderRadius: 25,
-    borderWidth: 2,
-    borderColor: '#fff',
+    fontSize: 11,
+    color: '#71717A',
+    fontWeight: '700',
+    letterSpacing: 1.4,
   },
   statusBanner: {
-    marginTop: 16,
-    backgroundColor: 'rgba(6, 255, 165, 0.16)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 14,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(6, 255, 165, 0.5)',
-    paddingHorizontal: 16,
+    borderColor: 'rgba(16, 185, 129, 0.4)',
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: 10,
   },
   statusBannerText: {
-    color: '#06FFA5',
+    color: '#34D399',
     fontSize: 13,
     fontWeight: '700',
   },
+  actions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 20,
+  },
+  shareButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    paddingHorizontal: 22,
+    borderRadius: 14,
+  },
+  shareButtonText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  closeButton: {
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    paddingVertical: 13,
+    paddingHorizontal: 22,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
   closeButtonText: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#E4E4E7',
   },
 });
