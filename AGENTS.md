@@ -65,4 +65,4 @@ Directrices de desarrollo, matriz de autonomía y estándares operativos para Ki
 ## 4. Gestión de Credenciales y Entorno
 
 - **NUNCA** incrustes claves de API, tokens o contraseñas en texto plano dentro del código.
-- Las credenciales seguras se cargan desde variables de entorno (`$GITHUB_TOKEN`, `$ZAI_API_KEY`, etc.).
+- Las credenciales seguras se cargan desde variables de entorno (`$GITHUB_TOKEN`, etc.).

@@ -1,8 +1,19 @@
-export type GameMode = 'hetero' | 'gay' | 'lesbian';
+export type GameMode = 'hetero' | 'gay' | 'lesbian' | 'couple' | 'roulette';
 
-export type IntensityLevel = 'mild' | 'spicy' | 'extreme';
+export type IntensityLevel = 'love' | 'mild' | 'spicy' | 'extreme';
 
-export type Screen = 'tutorial' | 'mode' | 'level' | 'game' | 'question' | 'settings' | 'stats' | 'customQuestions' | 'achievements' | 'dailyChallenges' | 'aiChat' | 'aiGenerator';
+export type Screen =
+  | 'tutorial'
+  | 'mode'
+  | 'level'
+  | 'game'
+  | 'question'
+  | 'settings'
+  | 'stats'
+  | 'customQuestions'
+  | 'achievements'
+  | 'dailyChallenges'
+  | 'themes';
 
 export type QuestionCategory = 'classic' | 'romantic' | 'party' | 'nsfw' | 'custom';
 
@@ -16,6 +27,7 @@ export interface Question {
   minPlayers?: number;
   groupOnly?: boolean;
   groupMode?: 'couples' | 'cross_couples' | 'group' | 'all_vs_one' | 'single_pair' | 'trio_vs_one';
+  depthBlock?: 1 | 2 | 3;
 }
 
 export interface TouchPoint {
@@ -58,11 +70,24 @@ export interface PlayerStats {
   daresSkipped: number;
 }
 
+export interface SessionScoreEntry {
+  key: string;
+  name: string;
+  color: string;
+  points: number;
+  completed: number;
+  skipped: number;
+  drinks: number;
+  streak: number;
+  bestStreak: number;
+}
+
 export interface GameStats {
   totalRounds: number;
   totalPlayers: number;
   currentSession: PlayerStats[];
   levelDistribution: {
+    love?: number;
     mild: number;
     spicy: number;
     extreme: number;
@@ -88,6 +113,10 @@ export interface Settings {
   showTutorial: boolean;
   categories: QuestionCategory[];
   selectedTheme: ThemeName;
+  autoEscalate?: boolean;
+  escalateEveryRounds?: number;
+  lastMode?: GameMode;
+  lastLevel?: IntensityLevel;
 }
 
 // Achievements System
@@ -169,6 +198,7 @@ export interface DailyChallengeProgress {
     consecutiveCompletions: number;
     sharesCount: number;
     levelStats: {
+      love?: number;
       mild: number;
       spicy: number;
       extreme: number;
@@ -177,6 +207,8 @@ export interface DailyChallengeProgress {
       hetero: number;
       gay: number;
       lesbian: number;
+      couple?: number;
+      roulette?: number;
     };
     categoryStats: {
       classic: number;

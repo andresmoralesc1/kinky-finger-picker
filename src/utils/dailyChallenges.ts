@@ -44,6 +44,17 @@ const CHALLENGE_TEMPLATES: Omit<DailyChallenge, 'progress' | 'completed'>[] = [
 
   // LEVEL SPECIFIC CHALLENGES
   {
+    id: 'love_connection',
+    type: 'level_specific',
+    title: 'Conexión Profunda',
+    description: 'Completa 4 rondas en nivel Enamorarse',
+    difficulty: 'normal',
+    requirement: 4,
+    xpReward: 180,
+    icon: '💞',
+    specificLevel: 'love',
+  },
+  {
     id: 'mild_master',
     type: 'level_specific',
     title: 'Maestro Suave',
@@ -273,8 +284,8 @@ export function initializeDailyChallengeProgress(): DailyChallengeProgress {
       daresCompleted: 0,
       consecutiveCompletions: 0,
       sharesCount: 0,
-      levelStats: { mild: 0, spicy: 0, extreme: 0 },
-      modeStats: { hetero: 0, gay: 0, lesbian: 0 },
+      levelStats: { love: 0, mild: 0, spicy: 0, extreme: 0 },
+      modeStats: { hetero: 0, gay: 0, lesbian: 0, couple: 0, roulette: 0 },
       categoryStats: { classic: 0, romantic: 0, party: 0, nsfw: 0, custom: 0 },
       fastestCompletion: 0,
     },
@@ -310,8 +321,8 @@ export function resetDailyStats(
       daresCompleted: 0,
       consecutiveCompletions: 0,
       sharesCount: 0,
-      levelStats: { mild: 0, spicy: 0, extreme: 0 },
-      modeStats: { hetero: 0, gay: 0, lesbian: 0 },
+      levelStats: { love: 0, mild: 0, spicy: 0, extreme: 0 },
+      modeStats: { hetero: 0, gay: 0, lesbian: 0, couple: 0, roulette: 0 },
       categoryStats: { classic: 0, romantic: 0, party: 0, nsfw: 0, custom: 0 },
       fastestCompletion: 0,
     },
@@ -335,7 +346,7 @@ export function updateChallengeProgress(
 
       case 'level_specific':
         if (challenge.specificLevel) {
-          newProgress = dailyStats.levelStats[challenge.specificLevel];
+          newProgress = dailyStats.levelStats[challenge.specificLevel] || 0;
         }
         break;
 
@@ -345,13 +356,13 @@ export function updateChallengeProgress(
 
       case 'mode_specific':
         if (challenge.specificMode) {
-          newProgress = dailyStats.modeStats[challenge.specificMode];
+          newProgress = dailyStats.modeStats[challenge.specificMode] || 0;
         }
         break;
 
       case 'category_specific':
         if (challenge.specificCategory) {
-          newProgress = dailyStats.categoryStats[challenge.specificCategory];
+          newProgress = dailyStats.categoryStats[challenge.specificCategory] || 0;
         }
         break;
 
@@ -359,13 +370,14 @@ export function updateChallengeProgress(
         newProgress = dailyStats.sharesCount;
         break;
 
-      case 'speed':
-        // Speed challenge: check if fastest completion meets requirement
-        if (dailyStats.fastestCompletion > 0 &&
-            dailyStats.fastestCompletion <= challenge.requirement) {
+      case 'speed': {
+        // Parse max seconds from challenge ID (e.g. speed_15 -> 15s, speed_10 -> 10s)
+        const maxSeconds = challenge.id === 'speed_10' ? 10 : 15;
+        if (dailyStats.fastestCompletion > 0 && dailyStats.fastestCompletion <= maxSeconds) {
           newProgress = 1;
         }
         break;
+      }
     }
 
     const completed = newProgress >= challenge.requirement;

@@ -120,7 +120,7 @@ describe('ModeSelectionScreen', () => {
     const buttons = getAllByRole('button');
     const settingsButton = buttons.find(btn => {
       const props = btn.props;
-      return props?.accessibilityLabel === 'Settings';
+      return props?.accessibilityLabel === 'Ajustes';
     });
 
     fireEvent.press(settingsButton!);
@@ -129,6 +129,19 @@ describe('ModeSelectionScreen', () => {
     await waitFor(() => {
       expect(mockOnOpenSettings).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('should render and trigger Cita para Enamorarse shortcut when onQuickLove is provided', () => {
+    const mockOnQuickLove = jest.fn();
+    const { getByText } = render(
+      <ModeSelectionScreen
+        onSelectMode={mockOnSelectMode}
+        onQuickLove={mockOnQuickLove}
+      />
+    );
+
+    fireEvent.press(getByText('Cita para Enamorarse'));
+    expect(mockOnQuickLove).toHaveBeenCalledTimes(1);
   });
 
   it('should render stats icon button when onOpenStats is provided', () => {

@@ -11,9 +11,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Achievement, UserProgress } from '../types';
 import { getRarityColor, getRarityGlow, getXpForNextLevel } from '../utils/achievements';
 import { soundManager } from '../utils/sounds';
-import GlowEffect from '../components/GlowEffect';
+import { useTheme } from '../context/ThemeContext';
 
-const { width } = Dimensions.get('window');
+const RARITY_LABELS: Record<string, string> = {
+  common: 'COMÚN',
+  rare: 'RARO',
+  epic: 'ÉPICO',
+  legendary: 'LEGENDARIO',
+};
 
 interface Props {
   userProgress: UserProgress;
@@ -21,6 +26,7 @@ interface Props {
 }
 
 export default function AchievementsScreen({ userProgress, onBack }: Props) {
+  const { theme } = useTheme();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
   const categories = [
@@ -42,10 +48,10 @@ export default function AchievementsScreen({ userProgress, onBack }: Props) {
   const xpProgress = ((userProgress.xp - currentLevelXp) / (nextLevelXp - currentLevelXp)) * 100;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       {/* Header */}
       <LinearGradient
-        colors={['#E50914', '#9B0014']}
+        colors={theme.colors.gradients.primary}
         style={styles.header}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
@@ -64,17 +70,24 @@ export default function AchievementsScreen({ userProgress, onBack }: Props) {
       </LinearGradient>
 
       {/* Level & XP Section */}
-      <View style={styles.levelSection}>
-        <View style={styles.levelInfo}>
-          <Text style={styles.levelLabel}>Nivel {userProgress.level}</Text>
-          <Text style={styles.xpText}>
-            {userProgress.xp} / {nextLevelXp} XP
-          </Text>
-        </View>
+      <View style={[styles.levelSection, { backgroundColor: theme.colors.cardBackground }]}>
+        <View style={styles.innerContainer}>
+          <View style={styles.levelInfo}>
+            <Text style={styles.levelLabel}>Nivel {userProgress.level}</Text>
+            <Text style={styles.xpText}>
+              {userProgress.xp} / {nextLevelXp} XP
+            </Text>
+          </View>
 
-        {/* XP Progress Bar */}
-        <View style={styles.xpBarContainer}>
-          <View style={[styles.xpBarFill, { width: `${Math.min(xpProgress, 100)}%` }]} />
+          {/* XP Progress Bar */}
+          <View style={styles.xpBarContainer}>
+            <View
+              style={[
+                styles.xpBarFill,
+                { width: `${Math.min(xpProgress, 100)}%`, backgroundColor: theme.colors.primary },
+              ]}
+            />
+          </View>
         </View>
       </View>
 
@@ -82,7 +95,7 @@ export default function AchievementsScreen({ userProgress, onBack }: Props) {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        style={styles.categoryFilters}
+        style={[styles.categoryFilters, { backgroundColor: theme.colors.background }]}
         contentContainerStyle={styles.categoryFiltersContent}
       >
         {categories.map(category => (
@@ -90,7 +103,11 @@ export default function AchievementsScreen({ userProgress, onBack }: Props) {
             key={category.id}
             style={[
               styles.categoryButton,
-              selectedCategory === category.id && styles.categoryButtonActive,
+              { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor },
+              selectedCategory === category.id && {
+                backgroundColor: theme.colors.primary,
+                borderColor: theme.colors.primary,
+              },
             ]}
             onPress={() => {
               setSelectedCategory(category.id);
@@ -111,7 +128,11 @@ export default function AchievementsScreen({ userProgress, onBack }: Props) {
       </ScrollView>
 
       {/* Achievements Grid */}
-      <ScrollView style={styles.achievementsContainer} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.achievementsContainer}
+        contentContainerStyle={styles.scrollBodyCenter}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.achievementsGrid}>
           {filteredAchievements.map(achievement => (
             <AchievementCard key={achievement.id} achievement={achievement} />
@@ -197,7 +218,7 @@ function AchievementCard({ achievement }: AchievementCardProps) {
           <View style={styles.unlockedBadge}>
             <Text style={styles.unlockedText}>+{achievement.xpReward} XP</Text>
             <Text style={[styles.rarityText, { color: rarityColor }]}>
-              {achievement.rarity.toUpperCase()}
+              {RARITY_LABELS[achievement.rarity] || achievement.rarity.toUpperCase()}
             </Text>
           </View>
         )}
@@ -244,8 +265,16 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   levelSection: {
-    padding: 20,
+    padding: 18,
     backgroundColor: '#111',
+    alignItems: 'center',
+  },
+  innerContainer: {
+    width: '100%',
+    maxWidth: 820,
+  },
+  scrollBodyCenter: {
+    alignItems: 'center',
   },
   levelInfo: {
     flexDirection: 'row',
@@ -313,8 +342,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   achievementsGrid: {
+    width: '100%',
+    maxWidth: 820,
     padding: 20,
-    gap: 15,
+    gap: 14,
   },
   achievementCard: {
     flexDirection: 'row',

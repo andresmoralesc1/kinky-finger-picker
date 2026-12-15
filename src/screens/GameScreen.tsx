@@ -129,6 +129,7 @@ export default function GameScreen({ mode, level, onPlayerSelected, onBack, onCh
 
   const getLevelColor = () => {
     switch (level) {
+      case 'love': return '#FF75A0';
       case 'mild': return '#06FFA5';
       case 'spicy': return '#FB5607';
       case 'extreme': return '#FF006E';
@@ -137,6 +138,7 @@ export default function GameScreen({ mode, level, onPlayerSelected, onBack, onCh
 
   const getLevelEmoji = () => {
     switch (level) {
+      case 'love': return '💞';
       case 'mild': return '🌶️';
       case 'spicy': return '🌶️🌶️';
       case 'extreme': return '🌶️🌶️🌶️';

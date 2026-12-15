@@ -266,8 +266,8 @@ export default function RouletteAnimation({ players, mode = 'hetero', onComplete
               style={[
                 styles.glow,
                 {
-                  left: player.x - 80,
-                  top: player.y - 80,
+                  left: player.x - (isDone ? 110 : 80),
+                  top: player.y - (isDone ? 110 : 80),
                   backgroundColor: player.color,
                   opacity: glowAnim.interpolate({
                     inputRange: [0, 1],

@@ -1,6 +1,8 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Switch, ScrollView, Alert } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Switch, ScrollView, Modal } from 'react-native';
 import { Settings, QuestionCategory } from '../types';
+import { useTheme } from '../context/ThemeContext';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 
 interface Props {
   settings: Settings;
@@ -8,9 +10,23 @@ interface Props {
   onBack: () => void;
   onResetStats: () => void;
   onOpenCustomQuestions?: () => void;
+  onOpenThemes?: () => void;
+  onOpenTutorial?: () => void;
 }
 
-export default function SettingsScreen({ settings, onUpdateSettings, onBack, onResetStats, onOpenCustomQuestions }: Props) {
+export default function SettingsScreen({
+  settings,
+  onUpdateSettings,
+  onBack,
+  onResetStats,
+  onOpenCustomQuestions,
+  onOpenThemes,
+  onOpenTutorial,
+}: Props) {
+  const { theme } = useTheme();
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetConfirmed, setResetConfirmed] = useState(false);
+
   const toggleSetting = (key: keyof Settings) => {
     onUpdateSettings({
       ...settings,
@@ -18,19 +34,11 @@ export default function SettingsScreen({ settings, onUpdateSettings, onBack, onR
     });
   };
 
-  const handleResetStats = () => {
-    Alert.alert(
-      'Restablecer Estadísticas',
-      '¿Estás seguro de que deseas restablecer todas las estadísticas? Se borrarán los datos de sesión, pero se mantendrán tus logros y XP. Esta acción no se puede deshacer.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Restablecer',
-          style: 'destructive',
-          onPress: onResetStats
-        }
-      ]
-    );
+  const handleConfirmResetStats = () => {
+    onResetStats();
+    setShowResetModal(false);
+    setResetConfirmed(true);
+    setTimeout(() => setResetConfirmed(false), 3000);
   };
 
   const toggleCategory = (category: QuestionCategory) => {
@@ -63,8 +71,17 @@ export default function SettingsScreen({ settings, onUpdateSettings, onBack, onR
     });
   };
 
+  const updateEscalateRounds = (delta: number) => {
+    const current = settings.escalateEveryRounds || 4;
+    const next = Math.max(2, Math.min(12, current + delta));
+    onUpdateSettings({
+      ...settings,
+      escalateEveryRounds: next,
+    });
+  };
+
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.backButton}>
           <Text style={styles.backButtonText}>← Volver</Text>
@@ -73,7 +90,17 @@ export default function SettingsScreen({ settings, onUpdateSettings, onBack, onR
         <View style={{ width: 60 }} />
       </View>
 
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.innerContent}>
+        {resetConfirmed && (
+          <View style={styles.toastBanner}>
+            <Text style={styles.toastBannerText}>✓ Estadísticas de sesión restablecidas</Text>
+          </View>
+        )}
         {/* Audio Settings */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Audio</Text>
@@ -166,6 +193,43 @@ export default function SettingsScreen({ settings, onUpdateSettings, onBack, onR
               </TouchableOpacity>
             </View>
           </View>
+
+          <View style={styles.settingRow}>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={styles.settingLabel}>Escalada Automática</Text>
+              <Text style={styles.settingSubtext}>Sube la intensidad progresivamente</Text>
+            </View>
+            <Switch
+              value={Boolean(settings.autoEscalate)}
+              onValueChange={() => toggleSetting('autoEscalate')}
+              trackColor={{ false: '#333', true: theme.colors.primary }}
+              thumbColor="#fff"
+            />
+          </View>
+
+          {settings.autoEscalate && (
+            <View style={styles.settingRow}>
+              <View>
+                <Text style={styles.settingLabel}>Subir Nivel Cada</Text>
+                <Text style={styles.settingSubtext}>Rondas completadas</Text>
+              </View>
+              <View style={styles.counter}>
+                <TouchableOpacity
+                  style={[styles.counterButton, { backgroundColor: theme.colors.primary }]}
+                  onPress={() => updateEscalateRounds(-1)}
+                >
+                  <Text style={styles.counterButtonText}>-</Text>
+                </TouchableOpacity>
+                <Text style={styles.counterValue}>{settings.escalateEveryRounds || 4}</Text>
+                <TouchableOpacity
+                  style={[styles.counterButton, { backgroundColor: theme.colors.primary }]}
+                  onPress={() => updateEscalateRounds(1)}
+                >
+                  <Text style={styles.counterButtonText}>+</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
         </View>
 
         {/* Question Categories */}
@@ -216,38 +280,97 @@ export default function SettingsScreen({ settings, onUpdateSettings, onBack, onR
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Otros</Text>
 
-          <TouchableOpacity
-            style={styles.actionButton}
-            onPress={() => toggleSetting('showTutorial')}
-          >
-            <Text style={styles.actionButtonText}>Ver Tutorial de Nuevo</Text>
-          </TouchableOpacity>
-
-          {onOpenCustomQuestions && (
+          {onOpenTutorial && (
             <TouchableOpacity
-              style={[styles.actionButton, styles.customQuestionsButton]}
-              onPress={onOpenCustomQuestions}
+              style={styles.actionButton}
+              onPress={onOpenTutorial}
+              accessibilityRole="button"
+              accessibilityLabel="Ver Tutorial de Nuevo"
+            >
+              <Text style={styles.actionButtonText}>Ver Tutorial de Nuevo</Text>
+            </TouchableOpacity>
+          )}
+
+          {onOpenThemes && (
+            <TouchableOpacity
+              style={[styles.actionButton, styles.customQuestionsButton, { borderColor: theme.colors.primary }]}
+              onPress={onOpenThemes}
+              accessibilityRole="button"
+              accessibilityLabel="Temas Visuales"
             >
               <View style={styles.actionButtonContent}>
-                <Text style={styles.actionButtonEmoji}>✏️</Text>
+                <Text style={styles.actionButtonEmoji}>🎨</Text>
                 <View>
-                  <Text style={styles.actionButtonText}>Preguntas Personalizadas</Text>
-                  <Text style={styles.actionButtonSubtext}>Agrega tus propios retos y preguntas</Text>
+                  <Text style={styles.actionButtonText}>Temas Visuales</Text>
+                  <Text style={styles.actionButtonSubtext}>Tema activo: {theme.name}</Text>
                 </View>
               </View>
             </TouchableOpacity>
           )}
 
+          {onOpenCustomQuestions && (
+            <TouchableOpacity
+              style={[styles.actionButton, styles.customQuestionsButton, { borderColor: theme.colors.primary }]}
+              onPress={onOpenCustomQuestions}
+              accessibilityRole="button"
+              accessibilityLabel="Mazos, Favoritos y Ocultos"
+            >
+              <View style={styles.actionButtonContent}>
+                <Text style={styles.actionButtonEmoji}>✏️</Text>
+                <View>
+                  <Text style={styles.actionButtonText}>Mazos, Favoritos y Ocultos</Text>
+                  <Text style={styles.actionButtonSubtext}>Crea, importa/exporta y gestiona retos</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+          )}
+
+          <PWAInstallButton />
+
           <TouchableOpacity
             style={[styles.actionButton, styles.dangerButton]}
-            onPress={handleResetStats}
+            onPress={() => setShowResetModal(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Restablecer Estadísticas"
           >
             <Text style={[styles.actionButtonText, styles.dangerButtonText]}>
               Restablecer Estadísticas
             </Text>
           </TouchableOpacity>
         </View>
+        </View>
       </ScrollView>
+
+      {/* Cross-platform Reset Confirmation Modal */}
+      <Modal
+        visible={showResetModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowResetModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Restablecer Estadísticas</Text>
+            <Text style={styles.modalMessage}>
+              ¿Estás seguro de que deseas borrar las estadísticas de sesión? Tus logros, XP y preguntas personalizadas se mantendrán.
+            </Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setShowResetModal(false)}
+              >
+                <Text style={styles.modalCancelText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirmBtn}
+                onPress={handleConfirmResetStats}
+              >
+                <Text style={styles.modalConfirmText}>Restablecer</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -279,7 +402,30 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
+  },
+  scrollContent: {
     paddingHorizontal: 20,
+    paddingBottom: 40,
+    alignItems: 'center',
+  },
+  innerContent: {
+    width: '100%',
+    maxWidth: 680,
+  },
+  toastBanner: {
+    backgroundColor: 'rgba(6, 255, 165, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(6, 255, 165, 0.45)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginBottom: 18,
+  },
+  toastBannerText: {
+    color: '#06FFA5',
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   section: {
     marginBottom: 30,
@@ -301,7 +447,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#111',
     padding: 15,
-    borderRadius: 10,
+    borderRadius: 12,
     marginBottom: 10,
   },
   settingLabel: {
@@ -316,12 +462,12 @@ const styles = StyleSheet.create({
   counter: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 15,
+    gap: 12,
   },
   counterButton: {
-    width: 35,
-    height: 35,
-    borderRadius: 17.5,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: '#E50914',
     justifyContent: 'center',
     alignItems: 'center',
@@ -414,5 +560,64 @@ const styles = StyleSheet.create({
   },
   dangerButtonText: {
     color: '#E50914',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.82)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#12121A',
+    borderRadius: 20,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  modalTitle: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: '800',
+    marginBottom: 10,
+  },
+  modalMessage: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 14,
+    lineHeight: 21,
+    marginBottom: 22,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+  },
+  modalCancelBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  modalCancelText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  modalConfirmBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    backgroundColor: '#E50914',
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  modalConfirmText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '800',
   },
 });

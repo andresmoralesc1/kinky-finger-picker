@@ -8,14 +8,23 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, shrink-to-fit=no"
     />
     <title>%WEB_TITLE%</title>
+    <meta
+      name="description"
+      content="A multiplayer party game that combines random finger selection with truth-or-dare challenges. Perfect for breaking the ice at parties!"
+    />
+    <meta property="og:title" content="Kinky Finger Picker" />
+    <meta
+      property="og:description"
+      content="A multiplayer party game that combines random finger selection with truth-or-dare challenges. Perfect for breaking the ice at parties!"
+    />
 
     <!-- Mobile Web & PWA tags -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Kinky Picker" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#000000" />
-    <link rel="apple-touch-icon" href="/icon.png" />
+    <meta name="theme-color" content="#050205" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
 
     <style id="expo-reset">
@@ -27,7 +36,7 @@
         width: 100%;
         margin: 0;
         padding: 0;
-        background-color: #000000;
+        background-color: #050205;
         overflow: hidden;
         overscroll-behavior: none;
         touch-action: none;
@@ -49,8 +58,15 @@
 
   <body>
     <noscript>
-      You need to enable JavaScript to run this app.
+      Necesitas habilitar JavaScript para jugar Kinky Finger Picker.
     </noscript>
     <div id="root"></div>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('/sw.js').catch(function () {});
+        });
+      }
+    </script>
   </body>
 </html>

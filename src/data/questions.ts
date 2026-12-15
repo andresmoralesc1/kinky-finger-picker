@@ -5,7 +5,16 @@ export function formatQuestionForPair(
   actor: Player,
   target?: Player | null
 ): string {
-  if (!target) return rawText;
+  if (!target) {
+    return rawText
+      .replace(/a\s+\{target\}/gi, 'a tu pareja')
+      .replace(/de\s+\{target\}/gi, 'de tu pareja')
+      .replace(/con\s+\{target\}/gi, 'con tu pareja')
+      .replace(/hacia\s+\{target\}/gi, 'hacia tu pareja')
+      .replace(/para\s+\{target\}/gi, 'para tu pareja')
+      .replace(/\{target\}/gi, 'tu pareja')
+      .replace(/\{target_pronoun\}/gi, 'tu pareja');
+  }
 
   const targetVocative = target.name
     ? target.name
@@ -123,6 +132,334 @@ export function formatQuestionForGroup(
 }
 
 export const questions: Question[] = [
+  // LOVE LEVEL ("ENAMORARSE") — 36+ Preguntas y Dinámicas de Conexión Profunda
+  // Inspiradas en la psicología de la intimidad progresiva (Arthur Aron, 3 Bloques)
+  // BLOQUE I: Romper el hielo emocional y curiosidad genuina
+  {
+    id: 'love_b1_1',
+    text: 'Si pudieras elegir a cualquier persona en el mundo (viva o histórica), ¿a quién invitarías a cenar y qué le preguntarías?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_2',
+    text: '¿Te gustaría ser famoso/a? Si dijeras que sí, ¿por qué motivo te gustaría que la gente te recordara?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_3',
+    text: 'Antes de hacer una llamada importante o mandar un mensaje difícil, ¿ensayas lo que vas a decir? ¿Por qué?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_4',
+    text: 'Descríbele a {target} cómo sería un día absolutamente perfecto para ti, desde que despiertas hasta que cae la noche.',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_5',
+    text: '¿Cuándo fue la última vez que cantaste a solas a todo pulmón? ¿Y la última vez que cantaste para alguien más?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_6',
+    text: 'Si pudieras vivir hasta los 90 años conservando durante los últimos 60 el cuerpo o la mente de los 30, ¿cuál elegirías y por qué?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_7',
+    text: 'Nombra tres cosas que sientas que tú y {target} tienen en común, aunque sea en pequeños detalles.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_8',
+    text: '¿De qué persona, experiencia o etapa de tu vida te sientes más agradecido/a hoy?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_9',
+    text: 'Si pudieras cambiar una sola cosa de la forma en que creciste o fuiste educado/a, ¿qué cambiarías?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_10',
+    text: 'Tómate 2 minutos para contarle a {target} la historia de tu vida destacando los momentos que te convirtieron en quien eres.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_11',
+    text: 'Si mañana despertaras con una cualidad o talento nuevo, ¿cuál elegirías y cómo cambiaría tu vida?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 1,
+  },
+  {
+    id: 'love_b1_12',
+    text: '¿Qué pequeño hábito cotidiano o detalle sencillo te levanta el ánimo casi de inmediato?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 1,
+  },
+
+  // BLOQUE II: Confianza, historia personal y admiración mutua
+  {
+    id: 'love_b2_1',
+    text: 'Si una bola de cristal pudiera decirte una verdad absoluta sobre ti, tu vida o tu futuro, ¿qué le preguntarías?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_2',
+    text: '¿Hay algún sueño que lleves mucho tiempo queriendo cumplir? ¿Qué te ha frenado hasta hoy?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_3',
+    text: '¿Cuál sientes que ha sido el mayor logro de tu vida hasta ahora, aunque nadie más lo conozca?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_4',
+    text: '¿Qué es lo que más valoras en una persona para sentir que puedes confiarle tu mundo interior?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_5',
+    text: '¿Cuál es el recuerdo más preciado que guardas en tu memoria? Descríbelo con detalles para {target}.',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_6',
+    text: '¿Cuál ha sido una experiencia difícil que te dolió en su momento, pero que te dejó una gran enseñanza?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_7',
+    text: 'Si supieras que en un año tu vida daría un giro total, ¿qué cambiarías hoy mismo de tu rutina o tus prioridades?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_8',
+    text: '¿Qué papel juegan el amor, la ternura y el afecto en tu vida actual? ¿Cómo te gusta dar y recibir cariño?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_9',
+    text: 'Por turnos con {target}, compartan 5 cualidades positivas que admiran o valoran el uno del otro.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_10',
+    text: '¿Sientes que tu infancia fue cálida y cercana? ¿Qué recuerdo familiar todavía te hace sonreír?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_11',
+    text: '¿Cómo describirías el vínculo con las personas que te criaron y qué parte de ellos ves reflejada en ti?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_12',
+    text: '¿En qué momento te diste cuenta de que te sentías cómodo/a o en sintonía con {target}?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 2,
+  },
+  {
+    id: 'love_b2_13',
+    text: 'Toma las manos de {target}, respiren juntos al mismo ritmo durante 20 segundos y dile una cosa que te transmite calma de su presencia.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 2,
+  },
+
+  // BLOQUE III: Vulnerabilidad profunda, sinceridad y magia
+  {
+    id: 'love_b3_1',
+    text: 'Di tres frases verdaderas que empiecen por "Los dos estamos aquí..." describiendo lo que percibes entre tú y {target} ahora mismo.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_2',
+    text: 'Completa esta frase con total honestidad mirando a {target}: "Ojalá tuviera alguien con quien compartir..."',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_3',
+    text: 'Si tú y {target} construyeran una relación muy cercana, ¿qué sería imprescindible que supiera sobre cómo amas o qué necesitas?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_4',
+    text: 'Dile a {target} qué te gusta de su forma de ser; sé completamente honesto/a y di algo que normalmente te daría pena decir.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_5',
+    text: 'Comparte con {target} un momento vergonzoso o vulnerable de tu pasado que hoy te atreves a contar con una sonrisa.',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_6',
+    text: '¿Cuándo fue la última vez que lloraste delante de alguien? ¿Y la última vez que lloraste a solas? ¿Qué sentías?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_7',
+    text: 'Mirando a los ojos a {target}, dile algo específico que ya te guste o te atraiga de su energía hoy.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_8',
+    text: '¿Qué tema o valor es tan sagrado o importante para ti que nunca harías bromas al respecto?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_9',
+    text: 'Si hoy fuera tu última oportunidad de decirle algo pendiente a alguien importante en tu vida, ¿qué le dirías y por qué aún no lo has dicho?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_10',
+    text: 'Si tu casa se incendiara y, tras salvar a todos tus seres queridos y mascotas, solo pudieras rescatar un objeto, ¿cuál sería y qué historia guarda?',
+    level: 'love',
+    type: 'question',
+    category: 'classic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_11',
+    text: '¿Cuál es tu mayor miedo cuando empiezas a encariñarte de verdad con alguien? ¿Cómo podría esa persona hacerte sentir seguro/a?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_12',
+    text: 'Comparte con {target} un dilema o preocupación personal actual y pídele que te cuente cómo percibe que te sientes al respecto.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_13',
+    text: '✨ El clásico de Arthur Aron: Mírense fijamente a los ojos con {target} en completo silencio durante 60 segundos (o hasta 4 minutos si se animan), dejando que solo la mirada hable.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_14',
+    text: 'Dale a {target} un abrazo largo de 20 segundos en silencio, apoyando el pecho contra el suyo hasta notar su respiración.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+  {
+    id: 'love_b3_15',
+    text: '¿Qué momento compartido con {target} te gustaría recordar dentro de un año y qué te gustaría vivir juntos pronto?',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    depthBlock: 3,
+  },
+
   // MILD LEVEL - CLASSIC (100% Mild, Flirty & Icebreakers between Pair)
   {
     id: 'mild_classic_1',
@@ -860,6 +1197,50 @@ export const questions: Question[] = [
 
 // DEDICATED CHALLENGES FOR 4, 6, 8 PLAYERS (COUPLES, QUARTETS & CROSS-COUPLES)
 export const groupQuestions: Question[] = [
+  // LOVE GROUP CHALLENGES (Conexión emocional en parejas y grupos)
+  {
+    id: 'group_love_1',
+    text: '💞 Espejo de admiración: {PAREJA_1} y {PAREJA_2} se turnan para decirse frente al grupo una virtud profunda que admiran de su compañero/a.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    minPlayers: 4,
+    groupOnly: true,
+    depthBlock: 1,
+  },
+  {
+    id: 'group_love_2',
+    text: '💞 Historia compartida: Cada pareja cuenta en 1 minuto cuál fue el momento exacto en el que sintieron una chispa o conexión real.',
+    level: 'love',
+    type: 'question',
+    category: 'romantic',
+    minPlayers: 4,
+    groupOnly: true,
+    depthBlock: 2,
+  },
+  {
+    id: 'group_love_3',
+    text: '💞 Círculo de gratitud: {GRUPO} le dicen a {PROTAGONISTA} una cualidad auténtica que hace que valga la pena tenerlo/a cerca.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    minPlayers: 4,
+    groupOnly: true,
+    groupMode: 'all_vs_one',
+    depthBlock: 2,
+  },
+  {
+    id: 'group_love_4',
+    text: '💞 Minuto de miradas: {PAREJA_ELEGIDA} se miran fijamente a los ojos en silencio durante 45 segundos mientras el resto guarda silencio respetuoso.',
+    level: 'love',
+    type: 'dare',
+    category: 'romantic',
+    minPlayers: 4,
+    groupOnly: true,
+    groupMode: 'single_pair',
+    depthBlock: 3,
+  },
+
   // MILD GROUP / COUPLES CHALLENGES (Icebreakers, Complicity & Flirting)
   {
     id: 'group_mild_1',
@@ -1329,12 +1710,19 @@ export const groupQuestions: Question[] = [
   },
 ];
 
+export const getAllQuestions = (customQuestions?: Question[]): Question[] => {
+  return [...(customQuestions || []), ...questions, ...groupQuestions];
+};
+
 export const getQuestionsByLevel = (
   level: IntensityLevel,
   categories?: QuestionCategory[],
   isGroup?: boolean,
-  groupMode?: 'couples' | 'cross_couples' | 'group' | 'all_vs_one' | 'single_pair' | 'trio_vs_one'
+  groupMode?: 'couples' | 'cross_couples' | 'group' | 'all_vs_one' | 'single_pair' | 'trio_vs_one',
+  customQuestions?: Question[],
+  hiddenQuestionIds?: string[]
 ): Question[] => {
+  const customForLevel = (customQuestions || []).filter(q => q.level === level);
   const sourceList = isGroup ? [...groupQuestions, ...questions] : questions;
   let filtered = sourceList.filter(q => q.level === level);
 
@@ -1368,6 +1756,20 @@ export const getQuestionsByLevel = (
       filtered = byCategory;
     }
   }
+
+  // Always mix in the user's custom questions for this level when not exclusively in a strict group-only mode
+  if (customForLevel.length > 0 && !isGroup) {
+    filtered = [...filtered, ...customForLevel];
+  }
+
+  // Exclude hidden questions unless every single question would be excluded
+  if (hiddenQuestionIds && hiddenQuestionIds.length > 0) {
+    const visible = filtered.filter(q => !hiddenQuestionIds.includes(q.id));
+    if (visible.length > 0) {
+      filtered = visible;
+    }
+  }
+
   return filtered;
 };
 
@@ -1376,9 +1778,19 @@ export const getRandomQuestion = (
   categories?: QuestionCategory[],
   usedQuestionIds?: string[],
   isGroup?: boolean,
-  groupMode?: 'couples' | 'cross_couples' | 'group' | 'all_vs_one' | 'single_pair' | 'trio_vs_one'
+  groupMode?: 'couples' | 'cross_couples' | 'group' | 'all_vs_one' | 'single_pair' | 'trio_vs_one',
+  customQuestions?: Question[],
+  hiddenQuestionIds?: string[],
+  preferredType?: 'question' | 'dare'
 ): Question => {
-  let levelQuestions = getQuestionsByLevel(level, categories, isGroup, groupMode);
+  let levelQuestions = getQuestionsByLevel(level, categories, isGroup, groupMode, customQuestions, hiddenQuestionIds);
+
+  if (preferredType) {
+    const matchingType = levelQuestions.filter(q => q.type === preferredType);
+    if (matchingType.length > 0) {
+      levelQuestions = matchingType;
+    }
+  }
 
   // Filter out used questions if provided
   if (usedQuestionIds && usedQuestionIds.length > 0) {
@@ -1387,6 +1799,17 @@ export const getRandomQuestion = (
       levelQuestions = unused;
     }
     // If all questions used, reset and use all
+  }
+
+  // For "Enamorarse" ('love'), progress naturally across emotional depth blocks (Bloque I -> II -> III)
+  if (level === 'love') {
+    for (const block of [1, 2, 3] as const) {
+      const inBlock = levelQuestions.filter(q => q.depthBlock === block);
+      if (inBlock.length > 0) {
+        const idx = Math.floor(Math.random() * inBlock.length);
+        return inBlock[idx];
+      }
+    }
   }
 
   const randomIndex = Math.floor(Math.random() * levelQuestions.length);

@@ -48,6 +48,7 @@ export default function QuestionScreen({
 
   const getLevelColor = (): readonly [string, string] => {
     switch (level) {
+      case 'love': return ['#FF75A0', '#C2185B'];
       case 'mild': return ['#06FFA5', '#00E676'];
       case 'spicy': return ['#FB5607', '#FF6D00'];
       case 'extreme': return ['#FF006E', '#D500F9'];
@@ -56,6 +57,7 @@ export default function QuestionScreen({
 
   const getLevelEmoji = () => {
     switch (level) {
+      case 'love': return '💞';
       case 'mild': return '🌶️';
       case 'spicy': return '🌶️🌶️';
       case 'extreme': return '🌶️🌶️🌶️';

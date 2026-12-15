@@ -1,9 +1,10 @@
-import React, { useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Platform } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import ViewShot from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { IntensityLevel } from '../types';
+import { useTheme } from '../context/ThemeContext';
 
 interface ShareCardProps {
   title: string;
@@ -15,13 +16,17 @@ interface ShareCardProps {
     timesSelected?: number;
     completionRate?: number;
   };
+  onShareSuccess?: () => void;
   onClose: () => void;
 }
 
-export default function ShareCard({ title, subtitle, emoji, stats, onClose }: ShareCardProps) {
+export default function ShareCard({ title, subtitle, emoji, stats, onShareSuccess, onClose }: ShareCardProps) {
+  const { theme } = useTheme();
   const viewShotRef = useRef<ViewShot>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const LEVEL_LABELS: Record<IntensityLevel, string> = {
+    love: 'Enamorarse',
     mild: 'Suave',
     spicy: 'Picante',
     extreme: 'Extremo',
@@ -29,6 +34,7 @@ export default function ShareCard({ title, subtitle, emoji, stats, onClose }: Sh
 
   const getLevelEmoji = (level: IntensityLevel) => {
     switch (level) {
+      case 'love': return '💞';
       case 'mild': return '🌶️';
       case 'spicy': return '🌶️🌶️';
       case 'extreme': return '🌶️🌶️🌶️';
@@ -36,13 +42,32 @@ export default function ShareCard({ title, subtitle, emoji, stats, onClose }: Sh
   };
 
   const handleShare = async () => {
+    const shareText = `${emoji} ${title}${subtitle ? `\n\n"${subtitle}"` : ''}${stats?.level ? `\nNivel: ${LEVEL_LABELS[stats.level]}` : ''}`;
+
+    if (Platform.OS === 'web') {
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+          await navigator.share({ title, text: shareText });
+          setStatusMessage('✓ Compartido');
+          onShareSuccess?.();
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(shareText);
+          setStatusMessage('✓ Reto copiado al portapapeles');
+          onShareSuccess?.();
+          return;
+        }
+        setStatusMessage('Copia el texto manualmente desde la tarjeta');
+      } catch {
+        setStatusMessage('No se pudo compartir en este navegador');
+      }
+      return;
+    }
+
     try {
       if (!viewShotRef.current?.capture) return;
-
-      // Capture screenshot
       const uri = await viewShotRef.current.capture();
-
-      // Check if sharing is available
       const isAvailable = await Sharing.isAvailableAsync();
 
       if (isAvailable) {
@@ -50,12 +75,13 @@ export default function ShareCard({ title, subtitle, emoji, stats, onClose }: Sh
           mimeType: 'image/png',
           dialogTitle: '¡Comparte tu momento en Kinky Finger Picker!',
         });
+        onShareSuccess?.();
       } else {
-        Alert.alert('No disponible', 'No se puede compartir en este dispositivo');
+        setStatusMessage('Compartir no está disponible en este dispositivo');
       }
     } catch (error) {
       console.error('Error sharing:', error);
-      Alert.alert('Error', 'No se pudo compartir la imagen');
+      setStatusMessage('No se pudo generar la imagen para compartir');
     }
   };
 
@@ -63,7 +89,7 @@ export default function ShareCard({ title, subtitle, emoji, stats, onClose }: Sh
     <View style={styles.overlay}>
       <ViewShot ref={viewShotRef} options={{ format: 'png', quality: 0.9 }}>
         <LinearGradient
-          colors={['#E50914', '#9B0014']}
+          colors={theme.colors.gradients.primary}
           style={styles.card}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
@@ -110,10 +136,16 @@ export default function ShareCard({ title, subtitle, emoji, stats, onClose }: Sh
         </LinearGradient>
       </ViewShot>
 
+      {statusMessage && (
+        <View style={styles.statusBanner}>
+          <Text style={styles.statusBannerText}>{statusMessage}</Text>
+        </View>
+      )}
+
       {/* Action buttons (outside screenshot) */}
       <View style={styles.actions}>
         <TouchableOpacity style={styles.shareButton} onPress={handleShare}>
-          <Text style={styles.shareButtonText}>📱 Compartir</Text>
+          <Text style={styles.shareButtonText}>{Platform.OS === 'web' ? '📋 Copiar / Compartir' : '📱 Compartir'}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.closeButton} onPress={onClose}>
           <Text style={styles.closeButtonText}>Cerrar</Text>
@@ -232,6 +264,20 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     borderWidth: 2,
     borderColor: '#fff',
+  },
+  statusBanner: {
+    marginTop: 16,
+    backgroundColor: 'rgba(6, 255, 165, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(6, 255, 165, 0.5)',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  statusBannerText: {
+    color: '#06FFA5',
+    fontSize: 13,
+    fontWeight: '700',
   },
   closeButtonText: {
     fontSize: 18,

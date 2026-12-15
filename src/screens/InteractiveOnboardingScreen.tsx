@@ -1,13 +1,21 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Animated, TouchableOpacity, PanResponder, Dimensions } from 'react-native';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Animated,
+  TouchableOpacity,
+  GestureResponderEvent,
+  Platform,
+  useWindowDimensions,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { Player } from '../types';
 import { getRandomColor } from '../utils/colors';
 import ConfettiEffect from '../components/ConfettiEffect';
 import { soundManager } from '../utils/sounds';
-
-const { width, height } = Dimensions.get('window');
+import { useTheme } from '../context/ThemeContext';
 
 interface Props {
   onComplete: () => void;
@@ -16,6 +24,8 @@ interface Props {
 type OnboardingStep = 'welcome' | 'touch' | 'countdown' | 'selected' | 'question' | 'complete';
 
 export default function InteractiveOnboardingScreen({ onComplete }: Props) {
+  const { width } = useWindowDimensions();
+  const { theme } = useTheme();
   const [step, setStep] = useState<OnboardingStep>('welcome');
   const [players, setPlayers] = useState<Player[]>([]);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -23,152 +33,158 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.8)).current;
-  const overlayOpacity = useRef(new Animated.Value(1)).current;
+  const scaleAnim = useRef(new Animated.Value(0.92)).current;
   const handsPulse = useRef(new Animated.Value(1)).current;
+  const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const revealTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const playersRef = useRef<Player[]>([]);
+  const containerRef = useRef<View>(null);
 
   useEffect(() => {
-    // Animate welcome
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 800,
+        duration: 450,
         useNativeDriver: true,
       }),
       Animated.spring(scaleAnim, {
         toValue: 1,
-        tension: 50,
-        friction: 7,
+        tension: 55,
+        friction: 8,
         useNativeDriver: true,
       }),
     ]).start();
+
+    return () => {
+      if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+      if (revealTimeoutRef.current) clearTimeout(revealTimeoutRef.current);
+    };
   }, []);
 
   useEffect(() => {
-    if (step === 'touch') {
-      // Pulse animation for hands
-      const pulse = Animated.loop(
-        Animated.sequence([
-          Animated.timing(handsPulse, {
-            toValue: 1.1,
-            duration: 1000,
-            useNativeDriver: true,
-          }),
-          Animated.timing(handsPulse, {
-            toValue: 1,
-            duration: 1000,
-            useNativeDriver: true,
-          }),
-        ])
-      );
-      pulse.start();
-      return () => pulse.stop();
-    }
-  }, [step]);
+    if (step !== 'touch') return;
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(handsPulse, {
+          toValue: 1.08,
+          duration: 850,
+          useNativeDriver: true,
+        }),
+        Animated.timing(handsPulse, {
+          toValue: 1,
+          duration: 850,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    pulse.start();
+    return () => pulse.stop();
+  }, [step, handsPulse]);
 
-  const handleStart = () => {
-    soundManager.playSound('tap');
-    setStep('touch');
-    Animated.timing(overlayOpacity, {
-      toValue: 0.7,
-      duration: 300,
-      useNativeDriver: false,
-    }).start();
-  };
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => step === 'touch',
-      onMoveShouldSetPanResponder: () => step === 'touch',
-
-      onPanResponderGrant: (evt) => {
-        if (step !== 'touch') return;
-
-        const nativeEvt = evt.nativeEvent as any;
-        const rawTouches = (nativeEvt?.touches || []);
-        if (rawTouches.length >= 2) {
-          const newPlayers: Player[] = rawTouches.slice(0, 2).map((touch: any, index: number) => ({
-            id: index,
-            x: touch.pageX,
-            y: touch.pageY,
-            color: getRandomColor([]),
-          }));
-
-          setPlayers(newPlayers);
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          soundManager.playSound('tap');
-
-          // Hide overlay and start countdown
-          Animated.timing(overlayOpacity, {
-            toValue: 0,
-            duration: 300,
-            useNativeDriver: true,
-          }).start();
-
-          startCountdown();
-        } else if (typeof nativeEvt?.pageX === 'number') {
-          // Desktop click support: simulate 2 test players
-          const x = nativeEvt.pageX;
-          const y = nativeEvt.pageY;
-          const newPlayers: Player[] = [
-            { id: 0, x: Math.max(50, x - 60), y, color: getRandomColor([]) },
-            { id: 1, x: x + 60, y, color: getRandomColor([]) },
-          ];
-
-          setPlayers(newPlayers);
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          soundManager.playSound('tap');
-
-          Animated.timing(overlayOpacity, {
-            toValue: 0,
-            duration: 300,
-            useNativeDriver: true,
-          }).start();
-
-          startCountdown();
-        }
-      },
-
-      onPanResponderRelease: () => {
-        if (step === 'touch' && players.length < 2) {
-          setPlayers([]);
-        }
-      },
-    })
-  ).current;
-
-  const startCountdown = () => {
-    setStep('countdown');
-    setCountdown(3);
-
-    const interval = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev === null || prev <= 1) {
-          clearInterval(interval);
-          selectPlayer();
-          return null;
-        }
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        soundManager.playSound('countdown');
-        return prev - 1;
-      });
-    }, 1000);
-  };
-
-  const selectPlayer = () => {
-    const randomIndex = Math.floor(Math.random() * players.length);
-    const winner = players[randomIndex];
+  const selectPlayer = useCallback((currentPlayers: Player[]) => {
+    if (currentPlayers.length === 0) return;
+    const winner = currentPlayers[Math.floor(Math.random() * currentPlayers.length)];
     setSelectedPlayer(winner);
     setStep('selected');
     setShowConfetti(true);
 
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     soundManager.playSound('winner');
 
-    setTimeout(() => {
+    revealTimeoutRef.current = setTimeout(() => {
       setShowConfetti(false);
       setStep('question');
-    }, 2000);
+    }, 1800);
+  }, []);
+
+  const startCountdown = useCallback(
+    (currentPlayers: Player[]) => {
+      if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+      setStep('countdown');
+      setCountdown(3);
+
+      countdownIntervalRef.current = setInterval(() => {
+        setCountdown((prev) => {
+          if (prev === null || prev <= 1) {
+            if (countdownIntervalRef.current) {
+              clearInterval(countdownIntervalRef.current);
+              countdownIntervalRef.current = null;
+            }
+            selectPlayer(currentPlayers);
+            return null;
+          }
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          soundManager.playSound('countdown');
+          return prev - 1;
+        });
+      }, 900);
+    },
+    [selectPlayer]
+  );
+
+  const handleStart = () => {
+    soundManager.playSound('tap');
+    setPlayers([]);
+    playersRef.current = [];
+    setStep('touch');
+  };
+
+  const triggerTouchDemo = useCallback(
+    (coordsList: Array<{ x: number; y: number }>) => {
+      if (step !== 'touch' || coordsList.length === 0) return;
+
+      const used: string[] = [];
+      let demoPlayers: Player[];
+
+      if (coordsList.length >= 2) {
+        demoPlayers = coordsList.slice(0, 2).map((pt, index) => {
+          const color = getRandomColor(used);
+          used.push(color);
+          return { id: index, x: pt.x, y: pt.y, color };
+        });
+      } else {
+        const pt = coordsList[0];
+        const c1 = getRandomColor(used);
+        used.push(c1);
+        const c2 = getRandomColor(used);
+        demoPlayers = [
+          { id: 0, x: Math.max(56, pt.x - 64), y: pt.y, color: c1 },
+          { id: 1, x: Math.min(width - 56, pt.x + 64), y: pt.y, color: c2 },
+        ];
+      }
+
+      playersRef.current = demoPlayers;
+      setPlayers(demoPlayers);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      soundManager.playSound('tap');
+      startCountdown(demoPlayers);
+    },
+    [step, width, startCountdown]
+  );
+
+  const handleResponderGrant = (evt: GestureResponderEvent) => {
+    if (step !== 'touch') return;
+    const nativeEvt = evt.nativeEvent as any;
+    const rawTouches = nativeEvt?.touches || [];
+
+    if (rawTouches.length > 0) {
+      const coords = rawTouches.map((t: any) => ({
+        x: typeof t.locationX === 'number' ? t.locationX : t.pageX,
+        y: typeof t.locationY === 'number' ? t.locationY : t.pageY,
+      }));
+      triggerTouchDemo(coords);
+      return;
+    }
+
+    const x =
+      typeof nativeEvt?.locationX === 'number'
+        ? nativeEvt.locationX
+        : nativeEvt?.pageX ?? width / 2;
+    const y =
+      typeof nativeEvt?.locationY === 'number'
+        ? nativeEvt.locationY
+        : nativeEvt?.pageY ?? 320;
+    triggerTouchDemo([{ x, y }]);
   };
 
   const handleComplete = () => {
@@ -176,26 +192,39 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
     setStep('complete');
   };
 
+  const stepIndex =
+    step === 'welcome' ? 1 : step === 'touch' || step === 'countdown' ? 2 : step === 'selected' || step === 'question' ? 3 : 4;
+
   return (
-    <View style={styles.container} {...panResponder.panHandlers}>
-      {/* Background gradient */}
+    <View
+      ref={containerRef}
+      style={[styles.container, { backgroundColor: theme.colors.background }]}
+      onStartShouldSetResponder={() => step === 'touch'}
+      onResponderGrant={handleResponderGrant}
+    >
       <LinearGradient
-        colors={['#8338EC', '#3A86FF', '#FF006E']}
+        colors={[theme.colors.background, '#140812', theme.colors.background] as const}
         style={StyleSheet.absoluteFill}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
       />
 
-      {showConfetti && <ConfettiEffect colors={['#FF006E', '#FFD700', '#fff']} />}
+      {showConfetti && (
+        <ConfettiEffect colors={[theme.colors.primary, '#FFD700', '#FFFFFF']} />
+      )}
 
-      <TouchableOpacity
-        style={styles.skipButton}
-        onPress={onComplete}
-        accessibilityRole="button"
-        accessibilityLabel="Skip tutorial"
-      >
-        <Text style={styles.skipButtonText}>Skip ➔</Text>
-      </TouchableOpacity>
+      {/* Top Navigation Row */}
+      <View style={styles.topBar}>
+        <Text style={styles.stepIndicator}>Guía rápida · Paso {stepIndex} de 4</Text>
+        <TouchableOpacity
+          style={styles.skipButton}
+          onPress={onComplete}
+          accessibilityRole="button"
+          accessibilityLabel="Saltar tutorial"
+        >
+          <Text style={styles.skipButtonText}>Saltar →</Text>
+        </TouchableOpacity>
+      </View>
 
       {/* STEP 1: Welcome */}
       {step === 'welcome' && (
@@ -208,60 +237,76 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
             },
           ]}
         >
-          <Text style={styles.emoji}>🌶️</Text>
-          <Text style={styles.welcomeTitle}>Kinky Finger Picker</Text>
-          <Text style={styles.welcomeSubtitle}>Let's learn by playing!</Text>
+          <View style={[styles.cardPanel, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
+            <Text style={styles.emoji}>🌶️</Text>
+            <Text style={styles.welcomeTitle}>¿Cómo se juega?</Text>
+            <Text style={styles.welcomeSubtitle}>
+              Aprende en 15 segundos probando una ronda rápida en vivo.
+            </Text>
 
-          <TouchableOpacity style={styles.startButton} onPress={handleStart}>
-            <Text style={styles.startButtonText}>Start ✨</Text>
-          </TouchableOpacity>
+            <View style={styles.bulletList}>
+              <Text style={styles.bulletItem}>1. Todos apoyan un dedo en la pantalla (o usan la Ruleta / Pareja).</Text>
+              <Text style={styles.bulletItem}>2. Tras la cuenta regresiva, la app elige quién actúa y con quién.</Text>
+              <Text style={styles.bulletItem}>3. Cumple el reto para sumar puntos o paga un castigo divertido.</Text>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
+              onPress={handleStart}
+              accessibilityRole="button"
+              accessibilityLabel="Probar ronda de ejemplo"
+            >
+              <Text style={styles.primaryButtonText}>Probar ahora →</Text>
+            </TouchableOpacity>
+          </View>
         </Animated.View>
       )}
 
-      {/* STEP 2 & 3: Touch instruction + Countdown */}
+      {/* STEP 2 & 3: Touch demo + Countdown */}
       {(step === 'touch' || step === 'countdown') && (
         <>
-          {/* Overlay instruction */}
           {step === 'touch' && (
-            <Animated.View
-              style={[
-                styles.overlayInstruction,
-                { opacity: overlayOpacity },
-              ]}
-              pointerEvents="none"
-            >
+            <View style={styles.overlayInstruction} pointerEvents="none">
               <Animated.View style={{ transform: [{ scale: handsPulse }] }}>
                 <Text style={styles.handsEmoji}>👆👆</Text>
               </Animated.View>
               <Text style={styles.instructionText}>
-                Put 2 fingers on the screen
+                {Platform.OS === 'web'
+                  ? 'Toca o haz clic en la pantalla'
+                  : 'Apoya 2 dedos en la pantalla'}
               </Text>
               <Text style={styles.instructionSubtext}>
-                anywhere you like
+                {Platform.OS === 'web'
+                  ? 'Simularemos 2 jugadores automáticamente'
+                  : 'En cualquier zona que prefieras'}
               </Text>
-            </Animated.View>
+            </View>
           )}
 
-          {/* Player dots */}
           {players.map((player) => (
             <View
               key={player.id}
+              pointerEvents="none"
               style={[
                 styles.touchIndicator,
                 {
-                  left: player.x - 40,
-                  top: player.y - 40,
+                  left: player.x - 42,
+                  top: player.y - 42,
                   backgroundColor: player.color,
                 },
               ]}
             >
-              <View style={styles.touchInner} />
+              <View style={styles.touchInner}>
+                <Text style={styles.touchNumber}>{player.id + 1}</Text>
+              </View>
             </View>
           ))}
 
-          {/* Countdown */}
           {countdown !== null && (
-            <View style={styles.countdownContainer}>
+            <View
+              pointerEvents="none"
+              style={[styles.countdownContainer, { backgroundColor: theme.colors.primary }]}
+            >
               <Text style={styles.countdownText}>{countdown}</Text>
             </View>
           )}
@@ -270,50 +315,57 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
 
       {/* STEP 4: Selected */}
       {step === 'selected' && selectedPlayer && (
-        <Animated.View style={styles.centerContent}>
+        <View style={styles.centerContent}>
           <Text style={styles.selectedEmoji}>🎉</Text>
-          <Text style={styles.selectedTitle}>You got selected!</Text>
-          <View
-            style={[
-              styles.winnerDot,
-              { backgroundColor: selectedPlayer.color },
-            ]}
-          >
-            <View style={styles.winnerInner} />
+          <Text style={styles.selectedTitle}>¡Jugador elegido!</Text>
+          <View style={[styles.winnerDot, { backgroundColor: selectedPlayer.color }]}>
+            <View style={styles.winnerInner}>
+              <Text style={styles.winnerNumber}>{selectedPlayer.id + 1}</Text>
+            </View>
           </View>
-          <Text style={styles.selectedSubtitle}>Tap anywhere to see your dare</Text>
-        </Animated.View>
+          <Text style={styles.selectedSubtitle}>Preparando tu primer reto de prueba...</Text>
+        </View>
       )}
 
-      {/* STEP 5: Question */}
+      {/* STEP 5: Sample Question */}
       {step === 'question' && (
-        <Animated.View style={[styles.centerContent, { opacity: fadeAnim }]}>
-          <View style={styles.questionCard}>
-            <Text style={styles.questionType}>💋 YOUR FIRST DARE</Text>
+        <View style={styles.centerContent}>
+          <View style={[styles.cardPanel, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.primary }]}>
+            <Text style={[styles.questionType, { color: theme.colors.primary }]}>💋 TU PRIMER RETO</Text>
             <Text style={styles.questionText}>
-              Tell everyone your favorite color!
+              Dile a la persona a tu lado qué es lo que más te gusta de su personalidad.
             </Text>
+            <TouchableOpacity
+              style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
+              onPress={handleComplete}
+              accessibilityRole="button"
+              accessibilityLabel="Completar reto de prueba"
+            >
+              <Text style={styles.primaryButtonText}>¡Listo, entendido! →</Text>
+            </TouchableOpacity>
           </View>
-
-          <TouchableOpacity style={styles.completeButton} onPress={handleComplete}>
-            <Text style={styles.completeButtonText}>Done! What's next? →</Text>
-          </TouchableOpacity>
-        </Animated.View>
+        </View>
       )}
 
       {/* STEP 6: Complete */}
       {step === 'complete' && (
-        <Animated.View style={styles.centerContent}>
-          <Text style={styles.completeEmoji}>🎊</Text>
-          <Text style={styles.completeTitle}>You're Ready!</Text>
-          <Text style={styles.completeSubtitle}>
-            Now let's pick your game mode
-          </Text>
-
-          <TouchableOpacity style={styles.startButton} onPress={onComplete}>
-            <Text style={styles.startButtonText}>Let's Party! 🔥</Text>
-          </TouchableOpacity>
-        </Animated.View>
+        <View style={styles.centerContent}>
+          <View style={[styles.cardPanel, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
+            <Text style={styles.completeEmoji}>🔥</Text>
+            <Text style={styles.completeTitle}>¡Todo listo para jugar!</Text>
+            <Text style={styles.completeSubtitle}>
+              Ahora elige el modo de juego, ajusta las categorías y que empiece la fiesta.
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
+              onPress={onComplete}
+              accessibilityRole="button"
+              accessibilityLabel="Ir al menú principal"
+            >
+              <Text style={styles.primaryButtonText}>Ir a los Modos →</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       )}
     </View>
   );
@@ -322,97 +374,123 @@ export default function InteractiveOnboardingScreen({ onComplete }: Props) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    width: '100%',
+  },
+  topBar: {
+    position: 'absolute',
+    top: 42,
+    left: 20,
+    right: 20,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    zIndex: 100,
+  },
+  stepIndicator: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 13,
+    fontWeight: '700',
   },
   skipButton: {
-    position: 'absolute',
-    top: 50,
-    right: 20,
-    paddingVertical: 8,
+    paddingVertical: 10,
     paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.3)',
-    zIndex: 100,
+    borderColor: 'rgba(255,255,255,0.2)',
+    minHeight: 44,
+    justifyContent: 'center',
   },
   skipButtonText: {
     color: '#fff',
-    fontWeight: 'bold',
+    fontWeight: '700',
     fontSize: 14,
   },
   centerContent: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 30,
+    paddingHorizontal: 20,
+    paddingTop: 80,
+    paddingBottom: 24,
+  },
+  cardPanel: {
+    width: '100%',
+    maxWidth: 500,
+    borderRadius: 24,
+    padding: 28,
+    borderWidth: 1.5,
+    alignItems: 'center',
   },
   emoji: {
-    fontSize: 100,
-    marginBottom: 20,
+    fontSize: 56,
+    marginBottom: 12,
   },
   welcomeTitle: {
-    fontSize: 42,
-    fontWeight: 'bold',
-    color: '#fff',
-    textAlign: 'center',
-    marginBottom: 15,
-    textShadowColor: 'rgba(0,0,0,0.3)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 4,
-  },
-  welcomeSubtitle: {
-    fontSize: 20,
-    color: '#fff',
-    opacity: 0.9,
-    marginBottom: 50,
-  },
-  startButton: {
-    backgroundColor: '#fff',
-    paddingVertical: 20,
-    paddingHorizontal: 60,
-    borderRadius: 30,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  startButtonText: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#8338EC',
-  },
-  overlayInstruction: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.5)',
-  },
-  handsEmoji: {
-    fontSize: 80,
-    marginBottom: 20,
-  },
-  instructionText: {
     fontSize: 28,
-    fontWeight: 'bold',
+    fontWeight: '900',
     color: '#fff',
     textAlign: 'center',
     marginBottom: 10,
   },
-  instructionSubtext: {
-    fontSize: 18,
+  welcomeSubtitle: {
+    fontSize: 15,
+    color: 'rgba(255,255,255,0.8)',
+    textAlign: 'center',
+    marginBottom: 20,
+    lineHeight: 22,
+  },
+  bulletList: {
+    width: '100%',
+    gap: 10,
+    marginBottom: 24,
+  },
+  bulletItem: {
+    color: 'rgba(255,255,255,0.88)',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  primaryButton: {
+    width: '100%',
+    minHeight: 50,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+  },
+  primaryButtonText: {
+    fontSize: 16,
+    fontWeight: '800',
     color: '#fff',
-    opacity: 0.8,
+  },
+  overlayInstruction: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  handsEmoji: {
+    fontSize: 64,
+    marginBottom: 16,
+  },
+  instructionText: {
+    fontSize: 26,
+    fontWeight: '900',
+    color: '#fff',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  instructionSubtext: {
+    fontSize: 15,
+    color: 'rgba(255,255,255,0.75)',
+    textAlign: 'center',
   },
   touchIndicator: {
     position: 'absolute',
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 84,
+    height: 84,
+    borderRadius: 42,
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#000',
@@ -425,18 +503,24 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    backgroundColor: 'rgba(255,255,255,0.28)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  touchNumber: {
+    color: '#fff',
+    fontSize: 22,
+    fontWeight: '900',
   },
   countdownContainer: {
     position: 'absolute',
     top: '50%',
     left: '50%',
-    marginLeft: -100,
-    marginTop: -100,
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    backgroundColor: 'rgba(255,0,110,0.9)',
+    marginLeft: -72,
+    marginTop: -72,
+    width: 144,
+    height: 144,
+    borderRadius: 72,
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#000',
@@ -446,96 +530,78 @@ const styles = StyleSheet.create({
     elevation: 16,
   },
   countdownText: {
-    fontSize: 100,
-    fontWeight: 'bold',
+    fontSize: 72,
+    fontWeight: '900',
     color: '#fff',
+    fontVariant: ['tabular-nums'],
   },
   selectedEmoji: {
-    fontSize: 100,
-    marginBottom: 20,
+    fontSize: 64,
+    marginBottom: 12,
   },
   selectedTitle: {
-    fontSize: 36,
-    fontWeight: 'bold',
+    fontSize: 30,
+    fontWeight: '900',
     color: '#fff',
-    marginBottom: 30,
+    marginBottom: 20,
+    textAlign: 'center',
   },
   winnerDot: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
+    width: 96,
+    height: 96,
+    borderRadius: 48,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 30,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
-    elevation: 16,
+    marginBottom: 20,
   },
   winnerInner: {
-    width: 75,
-    height: 75,
-    borderRadius: 37.5,
-    backgroundColor: 'rgba(255,255,255,0.4)',
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+    backgroundColor: 'rgba(255,255,255,0.32)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  winnerNumber: {
+    color: '#fff',
+    fontSize: 28,
+    fontWeight: '900',
   },
   selectedSubtitle: {
-    fontSize: 18,
-    color: '#fff',
-    opacity: 0.8,
-  },
-  questionCard: {
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    borderRadius: 25,
-    padding: 40,
-    marginBottom: 40,
-    minWidth: width - 60,
+    fontSize: 15,
+    color: 'rgba(255,255,255,0.8)',
+    textAlign: 'center',
   },
   questionType: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 20,
-    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 14,
   },
   questionText: {
-    fontSize: 24,
-    color: '#fff',
-    textAlign: 'center',
-    lineHeight: 32,
-    fontWeight: '600',
-  },
-  completeButton: {
-    backgroundColor: '#fff',
-    paddingVertical: 18,
-    paddingHorizontal: 50,
-    borderRadius: 30,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  completeButtonText: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#8338EC',
-  },
-  completeEmoji: {
-    fontSize: 100,
-    marginBottom: 20,
-  },
-  completeTitle: {
-    fontSize: 42,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 15,
-  },
-  completeSubtitle: {
     fontSize: 20,
     color: '#fff',
-    opacity: 0.9,
-    marginBottom: 50,
     textAlign: 'center',
+    lineHeight: 29,
+    fontWeight: '700',
+    marginBottom: 26,
+  },
+  completeEmoji: {
+    fontSize: 58,
+    marginBottom: 12,
+  },
+  completeTitle: {
+    fontSize: 28,
+    fontWeight: '900',
+    color: '#fff',
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  completeSubtitle: {
+    fontSize: 15,
+    color: 'rgba(255,255,255,0.8)',
+    marginBottom: 24,
+    textAlign: 'center',
+    lineHeight: 22,
   },
 });

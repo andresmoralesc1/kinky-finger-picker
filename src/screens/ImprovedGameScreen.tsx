@@ -15,15 +15,18 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { GameMode, IntensityLevel, Player, GroupInteractionContext } from '../types';
+import { GameMode, IntensityLevel, Player, GroupInteractionContext, SessionScoreEntry } from '../types';
 import { getRandomColor } from '../utils/colors';
 import { soundManager } from '../utils/sounds';
+import { useTheme } from '../context/ThemeContext';
 import RouletteAnimation from '../components/RouletteAnimation';
 import RippleEffect from '../components/RippleEffect';
 import PulsingCircle from '../components/PulsingCircle';
 import BounceAnimation from '../components/BounceAnimation';
 import GlowEffect from '../components/GlowEffect';
 import AccessibleTouchable from '../components/AccessibleTouchable';
+import AlternativeGameModesView from '../components/AlternativeGameModesView';
+import PartyScoreboardModal from '../components/PartyScoreboardModal';
 
 // Get dimensions dynamically (will update on orientation change)
 const getWindowDimensions = () => Dimensions.get('window');
@@ -38,6 +41,18 @@ interface Touch {
 interface Props {
   mode: GameMode;
   level: IntensityLevel;
+  customNames?: string[];
+  onUpdateCustomNames?: (names: string[]) => void;
+  sessionScores?: SessionScoreEntry[];
+  sessionRoundCount?: number;
+  autoEscalate?: boolean;
+  coupleTurnIndex?: number;
+  onAdvanceCoupleTurn?: () => void;
+  onResetSessionScores?: () => void;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
+  escalationBanner?: string | null;
+  onDismissEscalation?: () => void;
   onPlayerSelected: (player: Player, targetPlayer?: Player, groupContext?: GroupInteractionContext) => void;
   onBack: () => void;
   onChangeLevel: () => void;
@@ -50,7 +65,28 @@ interface RippleData {
   color: string;
 }
 
-export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBack, onChangeLevel }: Props) {
+export default function ImprovedGameScreen({
+  mode,
+  level,
+  customNames: externalCustomNames,
+  onUpdateCustomNames,
+  sessionScores = [],
+  sessionRoundCount = 0,
+  autoEscalate = false,
+  coupleTurnIndex = 0,
+  onAdvanceCoupleTurn,
+  onResetSessionScores,
+  soundEnabled = true,
+  onToggleSound,
+  escalationBanner,
+  onDismissEscalation,
+  onPlayerSelected,
+  onBack,
+  onChangeLevel,
+}: Props) {
+  const { theme } = useTheme();
+  const isAlternativeMode = mode === 'couple' || mode === 'roulette';
+  const [showScoreboard, setShowScoreboard] = useState(false);
   const [players, setPlayers] = useState<Player[]>([]);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
@@ -58,8 +94,16 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
   const [ripples, setRipples] = useState<RippleData[]>([]);
   const [screenWidth, setScreenWidth] = useState(getWindowDimensions().width);
   const [showNamesModal, setShowNamesModal] = useState(false);
-  const [customNames, setCustomNames] = useState<string[]>([]);
+  const [localNames, setLocalNames] = useState<string[]>([]);
   const [inputName, setInputName] = useState('');
+  const customNames = externalCustomNames ?? localNames;
+  const setCustomNames = (nextNames: string[]) => {
+    if (onUpdateCustomNames) {
+      onUpdateCustomNames(nextNames);
+    } else {
+      setLocalNames(nextNames);
+    }
+  };
   const usedColors = useRef<string[]>([]);
   const rippleIdCounter = useRef(0);
 
@@ -103,6 +147,20 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
     const subscription = Dimensions.addEventListener('change', updateDimensions);
     return () => subscription?.remove();
   }, []);
+
+  // Animate player count banner smoothly into view when players join
+  useEffect(() => {
+    if (players.length > 0 && countdown === null && !showRoulette) {
+      Animated.spring(playerCountAnim, {
+        toValue: 0,
+        tension: 65,
+        friction: 9,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      playerCountAnim.setValue(30);
+    }
+  }, [players.length, countdown, showRoulette, playerCountAnim]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -434,7 +492,7 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
 
   // Native DOM touch listeners for web to ensure rock-solid multi-finger tracking
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || isAlternativeMode) return;
 
     const onNativeTouch = (e: TouchEvent) => {
       // Don't intercept clicks on interactive header buttons
@@ -463,7 +521,7 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
       window.removeEventListener('touchend', onNativeTouch);
       window.removeEventListener('touchcancel', onNativeTouch);
     };
-  }, [syncFingers]);
+  }, [syncFingers, isAlternativeMode]);
 
   const handleMouseClick = (nativeEvt: any) => {
     if (isSelecting || showRoulette) return;
@@ -578,20 +636,21 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
     let finalTarget = target ? { ...target } : undefined;
     let finalGroupContext = groupContext ? { ...groupContext } : undefined;
 
-    // If custom names are configured, assign them dynamically
+    // If custom names are configured, assign them dynamically (shuffled so each round varies)
     if (customNames.length > 0) {
+      const shuffledNames = [...customNames].sort(() => Math.random() - 0.5);
       if (finalWinner && !finalWinner.name) {
-        finalWinner.name = customNames[0];
+        finalWinner.name = shuffledNames[0];
       }
-      if (finalTarget && !finalTarget.name && customNames.length > 1) {
-        finalTarget.name = customNames[1];
+      if (finalTarget && !finalTarget.name && shuffledNames.length > 1) {
+        finalTarget.name = shuffledNames[1];
       }
       if (finalGroupContext && finalGroupContext.pairs) {
         let nameIdx = 0;
         finalGroupContext.pairs = finalGroupContext.pairs.map((pair) => {
-          const p1Name = customNames[nameIdx % customNames.length];
+          const p1Name = shuffledNames[nameIdx % shuffledNames.length];
           nameIdx++;
-          const p2Name = customNames[nameIdx % customNames.length];
+          const p2Name = shuffledNames[nameIdx % shuffledNames.length];
           nameIdx++;
           return {
             ...pair,
@@ -599,6 +658,12 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
             player2: { ...pair.player2, name: pair.player2.name || p2Name },
           };
         });
+        if (finalGroupContext.soloPlayer && !finalGroupContext.soloPlayer.name) {
+          finalGroupContext.soloPlayer = {
+            ...finalGroupContext.soloPlayer,
+            name: finalWinner.name || shuffledNames[0],
+          };
+        }
       }
     }
 
@@ -612,32 +677,43 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
 
   const getLevelColor = () => {
     switch (level) {
-      case 'mild': return '#FFFFFF';
-      case 'spicy': return '#FF4D5A';
+      case 'love': return '#FF75A0';
+      case 'mild': return '#34D399';
+      case 'spicy': return '#FF6B35';
       case 'extreme': return '#E50914';
     }
   };
 
   const getLevelEmoji = () => {
     switch (level) {
+      case 'love': return '💞';
       case 'mild': return '🌶️';
       case 'spicy': return '🌶️🌶️';
       case 'extreme': return '🌶️🌶️🌶️';
     }
   };
 
+  const getLevelLabel = () => {
+    switch (level) {
+      case 'love': return 'ENAMORARSE';
+      case 'mild': return 'SUAVE';
+      case 'spicy': return 'PICANTE';
+      case 'extreme': return 'EXTREMO';
+    }
+  };
+
   return (
     <Animated.View
       ref={containerRef}
-      style={[styles.container, { opacity: fadeAnim }]}
-      onStartShouldSetResponder={() => true}
-      onMoveShouldSetResponder={() => true}
-      onResponderGrant={handleResponderStart}
-      onResponderStart={handleResponderStart}
-      onResponderMove={handleResponderMove}
-      onResponderEnd={handleResponderEnd}
-      onResponderRelease={handleResponderRelease}
-      onResponderTerminate={handleResponderTerminate}
+      style={[styles.container, { opacity: fadeAnim, backgroundColor: theme.colors.background }]}
+      onStartShouldSetResponder={() => !isAlternativeMode}
+      onMoveShouldSetResponder={() => !isAlternativeMode}
+      onResponderGrant={isAlternativeMode ? undefined : handleResponderStart}
+      onResponderStart={isAlternativeMode ? undefined : handleResponderStart}
+      onResponderMove={isAlternativeMode ? undefined : handleResponderMove}
+      onResponderEnd={isAlternativeMode ? undefined : handleResponderEnd}
+      onResponderRelease={isAlternativeMode ? undefined : handleResponderRelease}
+      onResponderTerminate={isAlternativeMode ? undefined : handleResponderTerminate}
       onResponderTerminationRequest={() => false}
     >
       {/* Animated Header */}
@@ -653,17 +729,45 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
         </AccessibleTouchable>
 
         <View style={styles.headerRightActions}>
+          {onToggleSound && (
+            <AccessibleTouchable
+              style={styles.iconPillButton}
+              onPress={onToggleSound}
+              accessibilityLabel={soundEnabled ? 'Silenciar audio' : 'Activar audio'}
+              accessibilityRole="button"
+            >
+              <Text style={styles.iconPillText}>{soundEnabled ? '🔊' : '🔇'}</Text>
+            </AccessibleTouchable>
+          )}
+
           <AccessibleTouchable
-            style={[styles.namesButton, customNames.length > 0 && styles.namesButtonActive]}
-            onPress={() => setShowNamesModal(true)}
-            accessibilityLabel="Configurar nombres de jugadores"
-            accessibilityHint="Ingresa los nombres de los jugadores para personalizar los retos"
+            style={[styles.iconPillButton, sessionRoundCount > 0 && { borderColor: theme.colors.primary }]}
+            onPress={() => setShowScoreboard(true)}
+            accessibilityLabel="Ver marcador en vivo"
             accessibilityRole="button"
           >
-            <Text style={styles.namesButtonText}>
-              👥 {customNames.length > 0 ? `${customNames.length} nombres` : 'Nombres'}
-            </Text>
+            <Text style={styles.namesButtonText}>🏆{sessionRoundCount > 0 ? ` ${sessionRoundCount}` : ''}</Text>
           </AccessibleTouchable>
+
+          {!isAlternativeMode && (
+            <AccessibleTouchable
+              style={[
+                styles.namesButton,
+                customNames.length > 0 && {
+                  backgroundColor: 'rgba(255,255,255,0.14)',
+                  borderColor: theme.colors.primary,
+                },
+              ]}
+              onPress={() => setShowNamesModal(true)}
+              accessibilityLabel="Configurar nombres de jugadores"
+              accessibilityHint="Ingresa los nombres de los jugadores para personalizar los retos"
+              accessibilityRole="button"
+            >
+              <Text style={styles.namesButtonText}>
+                👥 {customNames.length > 0 ? customNames.length : 'Nombres'}
+              </Text>
+            </AccessibleTouchable>
+          )}
 
           <AccessibleTouchable
             style={styles.levelButton}
@@ -674,13 +778,36 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
           >
             <GlowEffect color={getLevelColor()} intensity={15}>
               <Text style={[styles.levelText, { color: getLevelColor() }]}>
-                {getLevelEmoji()} {level === 'mild' ? 'SUAVE' : level === 'spicy' ? 'PICANTE' : 'EXTREMO'}
+                {autoEscalate ? '📈 ' : ''}{getLevelEmoji()} {getLevelLabel()}
               </Text>
             </GlowEffect>
           </AccessibleTouchable>
         </View>
       </Animated.View>
 
+      {escalationBanner && (
+        <TouchableOpacity
+          style={[styles.escalationBanner, { borderColor: getLevelColor() }]}
+          onPress={onDismissEscalation}
+          activeOpacity={0.9}
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar aviso de subida de intensidad"
+        >
+          <Text style={styles.escalationBannerText}>{escalationBanner}</Text>
+        </TouchableOpacity>
+      )}
+
+      {isAlternativeMode ? (
+        <AlternativeGameModesView
+          mode={mode}
+          customNames={customNames}
+          onUpdateCustomNames={setCustomNames}
+          coupleTurnIndex={coupleTurnIndex}
+          onAdvanceCoupleTurn={() => onAdvanceCoupleTurn?.()}
+          onPlayerSelected={(winner, target) => onPlayerSelected(winner, target)}
+        />
+      ) : (
+      <>
       {/* Split screen divider for hetero mode */}
       {mode === 'hetero' && (
         <View style={[styles.divider, { left: screenWidth / 2 }]} pointerEvents="none">
@@ -776,27 +903,37 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
       )}
 
       {/* Player count */}
-      {players.length > 0 && countdown === null && !showRoulette && (
-        <Animated.View
-          style={[
-            styles.playerCountContainer,
-            { transform: [{ translateY: playerCountAnim }] },
-          ]}
-          pointerEvents="none"
-        >
-          <Text style={styles.playerCountText}>
-            {players.length === 0 ? 'Esperando jugadores...' :
-               players.length === 1 ? '1 jugador detectado - ¡falta 1 más!' :
-               `¡${players.length} jugadores listos! Mantengan la posición`}
-          </Text>
-          <Text style={styles.playerCountSubtext}>
-            No se muevan...
-          </Text>
-        </Animated.View>
-      )}
+      {players.length > 0 && countdown === null && !showRoulette && (() => {
+        const hasFemale = players.some(p => p.gender === 'female');
+        const hasMale = players.some(p => p.gender === 'male');
+        const missingSide = mode === 'hetero' && players.length >= 2 && (!hasFemale || !hasMale);
+        const primaryStatus = players.length === 1
+          ? '1 jugador detectado — ¡falta 1 más!'
+          : missingSide
+          ? (!hasFemale ? 'Falta al menos 1 dedo en el lado ♀️' : 'Falta al menos 1 dedo en el lado ♂️')
+          : `¡${players.length} jugadores listos! Mantengan la posición`;
+        const secondaryStatus = missingSide
+          ? 'Coloquen dedos en ambos lados para iniciar'
+          : 'No suelten la pantalla...';
 
-      {/* Desktop Keyboard HUD Bar */}
-      {Platform.OS === 'web' && (
+        return (
+          <Animated.View
+            style={[
+              styles.playerCountContainer,
+              { transform: [{ translateY: playerCountAnim }] },
+            ]}
+            pointerEvents="none"
+          >
+            <View style={styles.playerCountCard}>
+              <Text style={styles.playerCountText}>{primaryStatus}</Text>
+              <Text style={styles.playerCountSubtext}>{secondaryStatus}</Text>
+            </View>
+          </Animated.View>
+        );
+      })()}
+
+      {/* Desktop Keyboard HUD Bar (shown on wider web screens) */}
+      {Platform.OS === 'web' && screenWidth >= 640 && (
         <View style={styles.desktopHudContainer} pointerEvents="box-none">
           <View style={styles.desktopHudGroup}>
             <Text style={styles.desktopHudTitle}>
@@ -872,6 +1009,18 @@ export default function ImprovedGameScreen({ mode, level, onPlayerSelected, onBa
           </View>
         </View>
       )}
+      </>
+      )}
+
+      {/* Live Party Scoreboard Modal */}
+      <PartyScoreboardModal
+        visible={showScoreboard}
+        scores={sessionScores}
+        roundCount={sessionRoundCount}
+        onClose={() => setShowScoreboard(false)}
+        onResetSession={() => onResetSessionScores?.()}
+      />
+
       {/* Player Names Setup Modal */}
       <Modal
         visible={showNamesModal}
@@ -984,7 +1133,23 @@ const styles = StyleSheet.create({
   headerRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+  },
+  iconPillButton: {
+    minWidth: 40,
+    minHeight: 40,
+    paddingHorizontal: 10,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  iconPillText: {
+    fontSize: 16,
   },
   namesButton: {
     paddingVertical: 8,
@@ -1011,13 +1176,34 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   levelButton: {
-    padding: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     backgroundColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 20,
+    borderRadius: 18,
+    minHeight: 40,
+    justifyContent: 'center',
   },
   levelText: {
-    fontSize: 16,
-    fontWeight: 'bold',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  escalationBanner: {
+    position: 'absolute',
+    top: 106,
+    alignSelf: 'center',
+    zIndex: 40,
+    backgroundColor: 'rgba(18, 10, 22, 0.94)',
+    borderWidth: 1.5,
+    borderRadius: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    maxWidth: '90%',
+  },
+  escalationBannerText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
   },
   divider: {
     position: 'absolute',
@@ -1118,21 +1304,32 @@ const styles = StyleSheet.create({
   },
   playerCountContainer: {
     position: 'absolute',
-    bottom: 110,
-    left: 0,
-    right: 0,
+    bottom: 120,
+    left: 20,
+    right: 20,
+    alignItems: 'center',
+    zIndex: 25,
+  },
+  playerCountCard: {
+    backgroundColor: 'rgba(12, 12, 18, 0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderRadius: 18,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
     alignItems: 'center',
   },
   playerCountText: {
-    fontSize: 24,
+    fontSize: 19,
     color: '#fff',
-    fontWeight: 'bold',
-    marginBottom: 5,
+    fontWeight: '800',
+    marginBottom: 4,
+    textAlign: 'center',
   },
   playerCountSubtext: {
-    fontSize: 16,
-    color: '#fff',
-    opacity: 0.6,
+    fontSize: 14,
+    color: 'rgba(255, 255, 255, 0.7)',
+    textAlign: 'center',
   },
   desktopHudContainer: {
     position: 'absolute',

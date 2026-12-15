@@ -7,6 +7,9 @@ const KEYS = {
   STATS: '@kinky_picker_stats',
   SETTINGS: '@kinky_picker_settings',
   CUSTOM_QUESTIONS: '@kinky_picker_custom_questions',
+  PLAYER_NAMES: '@kinky_picker_player_names',
+  FAVORITE_QUESTIONS: '@kinky_picker_favorite_questions',
+  HIDDEN_QUESTIONS: '@kinky_picker_hidden_questions',
   TUTORIAL_SEEN: '@kinky_picker_tutorial_seen',
   USER_PROGRESS: '@kinky_picker_user_progress',
   DAILY_CHALLENGES: '@kinky_picker_daily_challenges',
@@ -22,6 +25,8 @@ export const defaultSettings: Settings = {
   showTutorial: true,
   categories: ['classic', 'romantic', 'party', 'nsfw'],
   selectedTheme: 'default',
+  autoEscalate: false,
+  escalateEveryRounds: 4,
 };
 
 export const defaultStats: GameStats = {
@@ -29,6 +34,7 @@ export const defaultStats: GameStats = {
   totalPlayers: 0,
   currentSession: [],
   levelDistribution: {
+    love: 0,
     mild: 0,
     spicy: 0,
     extreme: 0,
@@ -66,7 +72,7 @@ export const StorageService = {
   async getSettings(): Promise<Settings> {
     try {
       const data = await AsyncStorage.getItem(KEYS.SETTINGS);
-      return data ? JSON.parse(data) : defaultSettings;
+      return data ? { ...defaultSettings, ...JSON.parse(data) } : defaultSettings;
     } catch {
       return defaultSettings;
     }
@@ -84,7 +90,20 @@ export const StorageService = {
   async getStats(): Promise<GameStats> {
     try {
       const data = await AsyncStorage.getItem(KEYS.STATS);
-      return data ? JSON.parse(data) : defaultStats;
+      if (!data) return defaultStats;
+      const parsed = JSON.parse(data);
+      return {
+        ...defaultStats,
+        ...parsed,
+        levelDistribution: {
+          ...defaultStats.levelDistribution,
+          ...(parsed.levelDistribution || {}),
+        },
+        categoryDistribution: {
+          ...defaultStats.categoryDistribution,
+          ...(parsed.categoryDistribution || {}),
+        },
+      };
     } catch {
       return defaultStats;
     }
@@ -141,6 +160,60 @@ export const StorageService = {
       await this.saveCustomQuestions(filtered);
     } catch (error) {
       console.error('Error deleting custom question:', error);
+    }
+  },
+
+  // Player Names
+  async getPlayerNames(): Promise<string[]> {
+    try {
+      const data = await AsyncStorage.getItem(KEYS.PLAYER_NAMES);
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async savePlayerNames(names: string[]): Promise<void> {
+    try {
+      await AsyncStorage.setItem(KEYS.PLAYER_NAMES, JSON.stringify(names));
+    } catch (error) {
+      console.error('Error saving player names:', error);
+    }
+  },
+
+  // Favorite Question IDs
+  async getFavoriteQuestionIds(): Promise<string[]> {
+    try {
+      const data = await AsyncStorage.getItem(KEYS.FAVORITE_QUESTIONS);
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async saveFavoriteQuestionIds(ids: string[]): Promise<void> {
+    try {
+      await AsyncStorage.setItem(KEYS.FAVORITE_QUESTIONS, JSON.stringify(ids));
+    } catch (error) {
+      console.error('Error saving favorite questions:', error);
+    }
+  },
+
+  // Hidden Question IDs
+  async getHiddenQuestionIds(): Promise<string[]> {
+    try {
+      const data = await AsyncStorage.getItem(KEYS.HIDDEN_QUESTIONS);
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async saveHiddenQuestionIds(ids: string[]): Promise<void> {
+    try {
+      await AsyncStorage.setItem(KEYS.HIDDEN_QUESTIONS, JSON.stringify(ids));
+    } catch (error) {
+      console.error('Error saving hidden questions:', error);
     }
   },
 
@@ -253,7 +326,27 @@ export const StorageService = {
       if (!data) return initializeDailyChallengeProgress();
 
       const parsed = JSON.parse(data);
-      return parsed;
+      const fallback = initializeDailyChallengeProgress();
+      return {
+        ...fallback,
+        ...parsed,
+        dailyStats: {
+          ...fallback.dailyStats,
+          ...(parsed.dailyStats || {}),
+          levelStats: {
+            ...fallback.dailyStats.levelStats,
+            ...(parsed.dailyStats?.levelStats || {}),
+          },
+          modeStats: {
+            ...fallback.dailyStats.modeStats,
+            ...(parsed.dailyStats?.modeStats || {}),
+          },
+          categoryStats: {
+            ...fallback.dailyStats.categoryStats,
+            ...(parsed.dailyStats?.categoryStats || {}),
+          },
+        },
+      };
     } catch {
       return initializeDailyChallengeProgress();
     }

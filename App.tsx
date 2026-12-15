@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, Animated, Image } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { GameMode, IntensityLevel, Player, Settings, GameStats, Question, PlayerStats, UserProgress, Achievement, DailyChallengeProgress, Screen, GroupInteractionContext } from './src/types';
+import { GameMode, IntensityLevel, Player, Settings, GameStats, Question, PlayerStats, UserProgress, Achievement, DailyChallengeProgress, Screen, GroupInteractionContext, SessionScoreEntry, ThemeName } from './src/types';
 // Note: Navigation uses a lightweight hand-rolled state machine (useState<Screen> + ScreenTransition)
 // rather than @react-navigation to optimize bundle size and startup speed for mobile and web.
 import ModeSelectionScreen from './src/screens/ModeSelectionScreen';
@@ -16,12 +16,15 @@ import StatsScreen from './src/screens/StatsScreen';
 import CustomQuestionsScreen from './src/screens/CustomQuestionsScreen';
 import AchievementsScreen from './src/screens/AchievementsScreen';
 import DailyChallengesScreen from './src/screens/DailyChallengesScreen';
+import ThemesScreen from './src/screens/ThemesScreen';
 import AchievementUnlockedModal from './src/components/AchievementUnlockedModal';
 import { ScreenTransition, TransitionType, TransitionDirection } from './src/components/ScreenTransition';
+import { OfflineIndicator } from './src/components/PWAInstallButton';
+import { ThemeProvider } from './src/context/ThemeContext';
 import { StorageService, defaultSettings, defaultStats, defaultUserProgress } from './src/utils/storage';
 import { soundManager } from './src/utils/sounds';
 import { checkAchievements } from './src/utils/achievements';
-import { isNewDay, resetDailyStats, updateChallengeProgress, getTotalXPReward } from './src/utils/dailyChallenges';
+import { isNewDay, resetDailyStats, updateChallengeProgress } from './src/utils/dailyChallenges';
 
 function LoadingScreen() {
   const spinValue = useRef(new Animated.Value(0)).current;
@@ -104,17 +107,16 @@ const loadingStyles = StyleSheet.create({
 // Navigation flow configuration for transitions
 const NAVIGATION_FLOW: Record<Screen, Screen[]> = {
   tutorial: ['mode'],
-  mode: ['level', 'settings', 'stats', 'achievements', 'dailyChallenges'],
+  mode: ['level', 'settings', 'stats', 'achievements', 'dailyChallenges', 'themes'],
   level: ['mode', 'game'],
   game: ['level', 'question'],
   question: ['game'],
-  settings: ['mode', 'customQuestions'],
+  settings: ['mode', 'customQuestions', 'themes'],
   stats: ['mode'],
   customQuestions: ['settings'],
   achievements: ['mode'],
   dailyChallenges: ['mode'],
-  aiChat: ['mode'],
-  aiGenerator: ['mode'],
+  themes: ['mode', 'settings'],
 };
 
 // Get transition type between screens
@@ -180,12 +182,38 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [stats, setStats] = useState<GameStats>(defaultStats);
   const [customQuestions, setCustomQuestions] = useState<Question[]>([]);
+  const [customNames, setCustomNames] = useState<string[]>([]);
+  const [favoriteQuestionIds, setFavoriteQuestionIds] = useState<string[]>([]);
+  const [hiddenQuestionIds, setHiddenQuestionIds] = useState<string[]>([]);
+  const [sessionScores, setSessionScores] = useState<SessionScoreEntry[]>([]);
+  const [sessionRoundCount, setSessionRoundCount] = useState(0);
+  const [coupleTurnIndex, setCoupleTurnIndex] = useState(0);
   const [usedQuestionIds, setUsedQuestionIds] = useState<string[]>([]);
   const [playerSkipCounts, setPlayerSkipCounts] = useState<Map<number, number>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
   const [userProgress, setUserProgress] = useState<UserProgress>(defaultUserProgress);
   const [newlyUnlockedAchievements, setNewlyUnlockedAchievements] = useState<Achievement[]>([]);
   const [dailyChallenges, setDailyChallenges] = useState<DailyChallengeProgress | null>(null);
+  const [escalationBanner, setEscalationBanner] = useState<string | null>(null);
+  const escalationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showEscalationBanner = (message: string) => {
+    setEscalationBanner(message);
+    if (escalationTimeoutRef.current) {
+      clearTimeout(escalationTimeoutRef.current);
+    }
+    escalationTimeoutRef.current = setTimeout(() => {
+      setEscalationBanner(null);
+    }, 4500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (escalationTimeoutRef.current) {
+        clearTimeout(escalationTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Load data on mount
   useEffect(() => {
@@ -210,10 +238,23 @@ export default function App() {
 
   const loadData = async () => {
     try {
-      const [loadedSettings, loadedStats, loadedCustomQuestions, tutorialSeen, loadedUserProgress, loadedChallenges] = await Promise.all([
+      const [
+        loadedSettings,
+        loadedStats,
+        loadedCustomQuestions,
+        loadedPlayerNames,
+        loadedFavorites,
+        loadedHidden,
+        tutorialSeen,
+        loadedUserProgress,
+        loadedChallenges,
+      ] = await Promise.all([
         StorageService.getSettings(),
         StorageService.getStats(),
         StorageService.getCustomQuestions(),
+        StorageService.getPlayerNames(),
+        StorageService.getFavoriteQuestionIds(),
+        StorageService.getHiddenQuestionIds(),
         StorageService.getTutorialSeen(),
         StorageService.getUserProgress(),
         StorageService.getDailyChallenges(),
@@ -222,6 +263,9 @@ export default function App() {
       setSettings(loadedSettings);
       setStats(loadedStats);
       setCustomQuestions(loadedCustomQuestions);
+      setCustomNames(loadedPlayerNames);
+      setFavoriteQuestionIds(loadedFavorites);
+      setHiddenQuestionIds(loadedHidden);
       setUserProgress(loadedUserProgress);
 
       // Check if it's a new day and reset daily challenges if needed
@@ -321,11 +365,17 @@ export default function App() {
 
   const handleModeSelect = (mode: GameMode) => {
     setGameMode(mode);
+    if (settings.lastMode !== mode) {
+      saveSettings({ ...settings, lastMode: mode });
+    }
     navigateToScreen('level');
   };
 
   const handleLevelSelect = (level: IntensityLevel) => {
     setIntensityLevel(level);
+    if (settings.lastLevel !== level) {
+      saveSettings({ ...settings, lastLevel: level });
+    }
     navigateToScreen('game');
   };
 
@@ -366,6 +416,7 @@ export default function App() {
       }
     }
 
+    newStats.totalPlayers = Math.max(newStats.totalPlayers, newStats.currentSession.length);
     saveStats(newStats);
 
     // Update user progress for achievements
@@ -379,7 +430,7 @@ export default function App() {
         roundsPlayed: dailyChallenges.dailyStats.roundsPlayed + 1,
         modeStats: {
           ...dailyChallenges.dailyStats.modeStats,
-          [gameMode]: dailyChallenges.dailyStats.modeStats[gameMode] + 1,
+          [gameMode]: (dailyChallenges.dailyStats.modeStats[gameMode] || 0) + 1,
         },
       });
     }
@@ -387,7 +438,58 @@ export default function App() {
     navigateToScreen('question');
   };
 
-  const handleQuestionComplete = (questionId: string, category?: string) => {
+  const updateLiveSessionScore = (
+    player: Player,
+    outcome: 'complete' | 'skip' | 'punishment'
+  ) => {
+    const label =
+      player.name?.trim() ||
+      (player.gender === 'female' ? 'Ella ♀️' : player.gender === 'male' ? 'Él ♂️' : `Jugador ${player.id % 100}`);
+    const key = player.name?.trim() ? `name:${player.name.trim().toLowerCase()}` : `id:${player.id}`;
+    const basePoints = intensityLevel === 'extreme' ? 25 : intensityLevel === 'spicy' ? 15 : 10;
+
+    setSessionScores(prev => {
+      const next = prev.map(e => ({ ...e }));
+      let entry = next.find(e => e.key === key);
+      if (!entry) {
+        entry = {
+          key,
+          name: label,
+          color: player.color,
+          points: 0,
+          completed: 0,
+          skipped: 0,
+          drinks: 0,
+          streak: 0,
+          bestStreak: 0,
+        };
+        next.push(entry);
+      }
+
+      if (outcome === 'complete') {
+        entry.completed += 1;
+        entry.streak += 1;
+        entry.bestStreak = Math.max(entry.bestStreak, entry.streak);
+        const streakBonus = entry.streak >= 2 ? 5 : 0;
+        entry.points += basePoints + streakBonus;
+      } else if (outcome === 'punishment') {
+        entry.drinks += 1;
+        entry.streak = 0;
+        entry.points += 5;
+      } else {
+        entry.skipped += 1;
+        entry.streak = 0;
+      }
+      return next;
+    });
+  };
+
+  const handleQuestionComplete = (
+    questionId: string,
+    category?: string,
+    wasPunishment?: boolean,
+    elapsedSeconds?: number
+  ) => {
     if (!selectedPlayer) {
       navigateToScreen('game');
       return;
@@ -397,9 +499,43 @@ export default function App() {
       // Mark question as used
       setUsedQuestionIds([...usedQuestionIds, questionId]);
 
+      // Update live party scoreboard
+      updateLiveSessionScore(selectedPlayer, wasPunishment ? 'punishment' : 'complete');
+
+      // Increment session round count & check progressive auto-escalation
+      const nextRoundCount = sessionRoundCount + 1;
+      setSessionRoundCount(nextRoundCount);
+      if (settings.autoEscalate) {
+        const every = settings.escalateEveryRounds || 4;
+        if (nextRoundCount > 0 && nextRoundCount % every === 0) {
+          if (intensityLevel === 'love') {
+            setIntensityLevel('mild');
+            soundManager.playSound('levelUp');
+            showEscalationBanner('📈 ¡Subió la temperatura! Ahora en nivel SUAVE 🌶️');
+          } else if (intensityLevel === 'mild') {
+            setIntensityLevel('spicy');
+            soundManager.playSound('levelUp');
+            showEscalationBanner('📈 ¡Subió la temperatura! Ahora en nivel PICANTE 🌶️🌶️');
+          } else if (intensityLevel === 'spicy') {
+            setIntensityLevel('extreme');
+            soundManager.playSound('levelUp');
+            showEscalationBanner('🔥 ¡Temperatura al máximo! Ahora en nivel EXTREMO 🌶️🌶️🌶️');
+          }
+        }
+      }
+
       // Update stats
-      const newStats = { ...stats };
-      newStats.levelDistribution[intensityLevel] += 1;
+      const newStats = {
+        ...stats,
+        levelDistribution: { ...stats.levelDistribution },
+        categoryDistribution: { ...stats.categoryDistribution },
+        currentSession: stats.currentSession.map(p => ({ ...p })),
+      };
+      newStats.levelDistribution[intensityLevel] = (newStats.levelDistribution[intensityLevel] || 0) + 1;
+      if (category && category in newStats.categoryDistribution) {
+        const catKey = category as keyof typeof newStats.categoryDistribution;
+        newStats.categoryDistribution[catKey] += 1;
+      }
 
       const playerStat = newStats.currentSession.find(p => p.playerId === selectedPlayer.id);
       if (playerStat) {
@@ -418,11 +554,23 @@ export default function App() {
         updatedCategories.add(category as any);
       }
 
+      const validElapsed =
+        typeof elapsedSeconds === 'number' && Number.isFinite(elapsedSeconds) && elapsedSeconds > 0
+          ? elapsedSeconds
+          : undefined;
+      const nextFastestOverall =
+        validElapsed !== undefined
+          ? Math.min(userProgress.stats.fastestCompletion || 999, validElapsed)
+          : userProgress.stats.fastestCompletion;
+      const nextLongestSession = Math.max(userProgress.stats.longestSession || 0, nextRoundCount);
+
       updateUserProgress({
         totalRounds: userProgress.stats.totalRounds + 1,
         totalDaresCompleted: userProgress.stats.totalDaresCompleted + 1,
         consecutiveCompletions: newConsecutive,
         maxConsecutiveCompletions: Math.max(newConsecutive, userProgress.stats.maxConsecutiveCompletions),
+        fastestCompletion: nextFastestOverall,
+        longestSession: nextLongestSession,
         levelsPlayed: updatedLevels,
         categoriesPlayed: updatedCategories,
       });
@@ -431,19 +579,25 @@ export default function App() {
       if (dailyChallenges) {
         const updatedLevelStats = {
           ...dailyChallenges.dailyStats.levelStats,
-          [intensityLevel]: dailyChallenges.dailyStats.levelStats[intensityLevel] + 1,
+          [intensityLevel]: (dailyChallenges.dailyStats.levelStats[intensityLevel] || 0) + 1,
         };
 
         const updatedCategoryStats = category
           ? {
               ...dailyChallenges.dailyStats.categoryStats,
-              [category]: dailyChallenges.dailyStats.categoryStats[category as keyof typeof dailyChallenges.dailyStats.categoryStats] + 1,
+              [category]: (dailyChallenges.dailyStats.categoryStats[category as keyof typeof dailyChallenges.dailyStats.categoryStats] || 0) + 1,
             }
           : dailyChallenges.dailyStats.categoryStats;
+
+        const nextFastestDaily =
+          validElapsed !== undefined
+            ? Math.min(dailyChallenges.dailyStats.fastestCompletion || 999, validElapsed)
+            : dailyChallenges.dailyStats.fastestCompletion;
 
         updateDailyChallenges({
           daresCompleted: dailyChallenges.dailyStats.daresCompleted + 1,
           consecutiveCompletions: dailyChallenges.dailyStats.consecutiveCompletions + 1,
+          fastestCompletion: nextFastestDaily,
           levelStats: updatedLevelStats,
           categoryStats: updatedCategoryStats,
         });
@@ -467,6 +621,10 @@ export default function App() {
     // Mark question as used
     setUsedQuestionIds([...usedQuestionIds, questionId]);
 
+    // Update live party scoreboard
+    updateLiveSessionScore(selectedPlayer, 'skip');
+    setSessionRoundCount(prev => prev + 1);
+
     // Update skip count for this player
     const newSkipCounts = new Map(playerSkipCounts);
     const currentSkips = newSkipCounts.get(selectedPlayer.id) || 0;
@@ -474,7 +632,10 @@ export default function App() {
     setPlayerSkipCounts(newSkipCounts);
 
     // Update stats
-    const newStats = { ...stats };
+    const newStats = {
+      ...stats,
+      currentSession: stats.currentSession.map(p => ({ ...p })),
+    };
     const playerStat = newStats.currentSession.find(p => p.playerId === selectedPlayer.id);
     if (playerStat) {
       playerStat.daresSkipped += 1;
@@ -515,21 +676,38 @@ export default function App() {
   };
 
   const handleLevelUp = () => {
-    if (intensityLevel === 'mild') {
+    if (intensityLevel === 'love') {
+      setIntensityLevel('mild');
+      soundManager.playSound('levelUp');
+    } else if (intensityLevel === 'mild') {
       setIntensityLevel('spicy');
+      soundManager.playSound('levelUp');
     } else if (intensityLevel === 'spicy') {
       setIntensityLevel('extreme');
+      soundManager.playSound('levelUp');
     }
-    navigateToScreen('game');
   };
 
   const handleLevelDown = () => {
     if (intensityLevel === 'extreme') {
       setIntensityLevel('spicy');
+      soundManager.playSound('levelDown');
     } else if (intensityLevel === 'spicy') {
       setIntensityLevel('mild');
+      soundManager.playSound('levelDown');
+    } else if (intensityLevel === 'mild') {
+      setIntensityLevel('love');
+      soundManager.playSound('levelDown');
     }
-    navigateToScreen('game');
+  };
+
+  const handleUpdateCustomNames = async (names: string[]) => {
+    setCustomNames(names);
+    await StorageService.savePlayerNames(names);
+  };
+
+  const handleOpenTutorial = () => {
+    navigateToScreen('tutorial');
   };
 
   const handleChangeLevel = () => {
@@ -556,15 +734,81 @@ export default function App() {
     navigateToScreen('dailyChallenges');
   };
 
+  const handleOpenThemes = () => {
+    navigateToScreen('themes');
+  };
+
+  const handleSelectTheme = async (themeName: ThemeName) => {
+    await saveSettings({ ...settings, selectedTheme: themeName });
+  };
+
+  const handleToggleSound = async () => {
+    const nextEnabled = !settings.soundEnabled;
+    await saveSettings({ ...settings, soundEnabled: nextEnabled });
+  };
+
+  const handleToggleFavorite = async (questionId: string) => {
+    const next = favoriteQuestionIds.includes(questionId)
+      ? favoriteQuestionIds.filter(id => id !== questionId)
+      : [...favoriteQuestionIds, questionId];
+    setFavoriteQuestionIds(next);
+    await StorageService.saveFavoriteQuestionIds(next);
+  };
+
+  const handleHideQuestion = async (questionId: string) => {
+    if (hiddenQuestionIds.includes(questionId)) return;
+    const next = [...hiddenQuestionIds, questionId];
+    setHiddenQuestionIds(next);
+    await StorageService.saveHiddenQuestionIds(next);
+  };
+
+  const handleRestoreHidden = async (questionId: string) => {
+    const next = hiddenQuestionIds.filter(id => id !== questionId);
+    setHiddenQuestionIds(next);
+    await StorageService.saveHiddenQuestionIds(next);
+  };
+
+  const handleImportQuestions = async (imported: Question[]) => {
+    const merged = [...customQuestions, ...imported];
+    setCustomQuestions(merged);
+    await StorageService.saveCustomQuestions(merged);
+  };
+
+  const handleResetSessionScores = () => {
+    setSessionScores([]);
+    setSessionRoundCount(0);
+    setCoupleTurnIndex(0);
+  };
+
+  const handleShareSuccess = () => {
+    updateUserProgress({
+      sharesCount: userProgress.stats.sharesCount + 1,
+    });
+    if (dailyChallenges) {
+      updateDailyChallenges({
+        sharesCount: dailyChallenges.dailyStats.sharesCount + 1,
+      });
+    }
+  };
+
   const handleCloseAchievementModal = () => {
     // Remove the first achievement from the queue
     setNewlyUnlockedAchievements(prev => prev.slice(1));
   };
 
   const handleQuickPlay = () => {
-    // Quick Play: Default to Hetero + Mild and jump straight to game
-    setGameMode('hetero');
-    setIntensityLevel('mild');
+    const mode = settings.lastMode || 'hetero';
+    const level = settings.lastLevel || 'mild';
+    setGameMode(mode);
+    setIntensityLevel(level);
+    navigateToScreen('game');
+    soundManager.playSound('tap');
+  };
+
+  const handleQuickLove = () => {
+    setGameMode('couple');
+    setIntensityLevel('love');
+    saveSettings({ ...settings, lastMode: 'couple', lastLevel: 'love' });
     navigateToScreen('game');
     soundManager.playSound('tap');
   };
@@ -592,6 +836,7 @@ export default function App() {
   }
 
   return (
+    <ThemeProvider themeName={settings.selectedTheme}>
     <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar style="light" />
 
@@ -618,10 +863,18 @@ export default function App() {
           <ModeSelectionScreen
             onSelectMode={handleModeSelect}
             onQuickPlay={handleQuickPlay}
+            onQuickLove={handleQuickLove}
             onOpenSettings={handleOpenSettings}
             onOpenStats={handleOpenStats}
             onOpenAchievements={handleOpenAchievements}
             onOpenDailyChallenges={handleOpenDailyChallenges}
+            onOpenThemes={handleOpenThemes}
+            onOpenTutorial={handleOpenTutorial}
+            userLevel={userProgress.level}
+            lastMode={settings.lastMode}
+            lastLevel={settings.lastLevel}
+            dailyCompletedCount={dailyChallenges ? dailyChallenges.challenges.filter(c => c.completed).length : 0}
+            dailyTotalCount={dailyChallenges ? dailyChallenges.challenges.length : 0}
           />
         </ScreenTransition>
       )}
@@ -635,6 +888,8 @@ export default function App() {
           duration={300}
         >
           <LevelSelectionScreen
+            settings={settings}
+            onUpdateSettings={saveSettings}
             onSelectLevel={handleLevelSelect}
             onBack={handleBackToMode}
           />
@@ -652,6 +907,18 @@ export default function App() {
           <ImprovedGameScreen
             mode={gameMode}
             level={intensityLevel}
+            customNames={customNames}
+            onUpdateCustomNames={handleUpdateCustomNames}
+            sessionScores={sessionScores}
+            sessionRoundCount={sessionRoundCount}
+            autoEscalate={Boolean(settings.autoEscalate)}
+            escalationBanner={escalationBanner}
+            onDismissEscalation={() => setEscalationBanner(null)}
+            coupleTurnIndex={coupleTurnIndex}
+            onAdvanceCoupleTurn={() => setCoupleTurnIndex(prev => prev + 1)}
+            onResetSessionScores={handleResetSessionScores}
+            soundEnabled={settings.soundEnabled}
+            onToggleSound={handleToggleSound}
             onPlayerSelected={handlePlayerSelected}
             onBack={handleBackToLevel}
             onChangeLevel={handleChangeLevel}
@@ -675,14 +942,25 @@ export default function App() {
               mode={gameMode}
               level={intensityLevel}
               settings={settings}
-              usedQuestionIds={usedQuestionIds}
+              customQuestions={customQuestions}
+              usedQuestionIds={settings.avoidRepetition ? usedQuestionIds : []}
+              favoriteQuestionIds={favoriteQuestionIds}
+              hiddenQuestionIds={hiddenQuestionIds}
+              onToggleFavorite={handleToggleFavorite}
+              onHideQuestion={handleHideQuestion}
+              onShareSuccess={handleShareSuccess}
+              sessionScores={sessionScores}
+              sessionRoundCount={sessionRoundCount}
+              onResetSessionScores={handleResetSessionScores}
+              soundEnabled={settings.soundEnabled}
+              onToggleSound={handleToggleSound}
               skipCount={playerSkipCounts.get(selectedPlayer.id) || 0}
               onComplete={handleQuestionComplete}
               onSkip={handleQuestionSkip}
               onChangeLevelUp={handleLevelUp}
               onChangeLevelDown={handleLevelDown}
               canLevelUp={intensityLevel !== 'extreme'}
-              canLevelDown={intensityLevel !== 'mild'}
+              canLevelDown={intensityLevel !== 'love'}
             />
           )}
         </ScreenTransition>
@@ -702,6 +980,25 @@ export default function App() {
             onBack={() => navigateToScreen('mode')}
             onResetStats={handleResetStats}
             onOpenCustomQuestions={handleOpenCustomQuestions}
+            onOpenThemes={handleOpenThemes}
+            onOpenTutorial={handleOpenTutorial}
+          />
+        </ScreenTransition>
+      )}
+
+      {/* Themes Screen */}
+      {currentScreen === 'themes' && (
+        <ScreenTransition
+          visible={true}
+          type={getScreenTransition('themes').type}
+          direction={getScreenTransition('themes').direction}
+          duration={300}
+        >
+          <ThemesScreen
+            currentTheme={settings.selectedTheme}
+            userProgress={userProgress}
+            onSelectTheme={handleSelectTheme}
+            onBack={() => navigateToScreen(previousScreen === 'settings' ? 'settings' : 'mode')}
           />
         </ScreenTransition>
       )}
@@ -716,6 +1013,7 @@ export default function App() {
         >
           <StatsScreen
             stats={stats}
+            sessionScores={sessionScores}
             onBack={() => navigateToScreen('mode')}
           />
         </ScreenTransition>
@@ -731,8 +1029,13 @@ export default function App() {
         >
           <CustomQuestionsScreen
             customQuestions={customQuestions}
+            favoriteQuestionIds={favoriteQuestionIds}
+            hiddenQuestionIds={hiddenQuestionIds}
             onAddQuestion={handleAddCustomQuestion}
+            onImportQuestions={handleImportQuestions}
             onDeleteQuestion={handleDeleteCustomQuestion}
+            onToggleFavorite={handleToggleFavorite}
+            onRestoreHidden={handleRestoreHidden}
             onBack={() => navigateToScreen('settings')}
           />
         </ScreenTransition>
@@ -776,6 +1079,10 @@ export default function App() {
           onClose={handleCloseAchievementModal}
         />
       )}
+
+      {/* Offline Mode Indicator */}
+      <OfflineIndicator />
     </GestureHandlerRootView>
+    </ThemeProvider>
   );
 }

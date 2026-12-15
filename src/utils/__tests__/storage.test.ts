@@ -71,7 +71,7 @@ describe('StorageService', () => {
       const customStats: GameStats = {
         ...defaultStats,
         totalRounds: 10,
-        levelDistribution: { mild: 5, spicy: 3, extreme: 2 },
+        levelDistribution: { love: 2, mild: 5, spicy: 3, extreme: 2 },
       };
 
       await StorageService.saveStats(customStats);
@@ -80,6 +80,20 @@ describe('StorageService', () => {
         '@kinky_picker_stats',
         JSON.stringify(customStats)
       );
+    });
+
+    it('should backfill love: 0 when loading legacy stats without love key', async () => {
+      const legacyStats = {
+        ...defaultStats,
+        totalRounds: 6,
+        levelDistribution: { mild: 3, spicy: 2, extreme: 1 },
+      };
+      (AsyncStorage.getItem as jest.Mock).mockResolvedValue(JSON.stringify(legacyStats));
+
+      const stats = await StorageService.getStats();
+
+      expect(stats.levelDistribution.love).toBe(0);
+      expect(stats.levelDistribution.mild).toBe(3);
     });
 
     it('should reset stats to default', async () => {

@@ -14,6 +14,10 @@ class SoundManager {
   private backgroundMusic: Audio.Sound | null = null;
   private soundEnabled: boolean = true;
   private musicEnabled: boolean = true;
+  private sharedAudioCtx: any = null;
+  private ambientInterval: ReturnType<typeof setInterval> | null = null;
+  private ambientGain: any = null;
+  private ambientStep: number = 0;
 
   async init() {
     try {
@@ -21,8 +25,17 @@ class SoundManager {
         playsInSilentModeIOS: true,
         staysActiveInBackground: false,
       });
-    } catch (error) {
+    } catch {
+      // Non-critical on web
     }
+  }
+
+  isSoundEnabled(): boolean {
+    return this.soundEnabled;
+  }
+
+  isMusicEnabled(): boolean {
+    return this.musicEnabled;
   }
 
   setSoundEnabled(enabled: boolean) {
@@ -31,14 +44,12 @@ class SoundManager {
 
   setMusicEnabled(enabled: boolean) {
     this.musicEnabled = enabled;
-    if (!enabled && this.backgroundMusic) {
-      this.backgroundMusic.pauseAsync();
-    } else if (enabled && this.backgroundMusic) {
-      this.backgroundMusic.playAsync();
+    if (!enabled) {
+      this.stopBackgroundMusic();
+    } else {
+      this.playBackgroundMusic();
     }
   }
-
-  private sharedAudioCtx: any = null;
 
   private getAudioContext() {
     if (typeof window === 'undefined') return null;
@@ -53,8 +64,13 @@ class SoundManager {
     return this.sharedAudioCtx;
   }
 
-  // Enhanced synthesized SFX for sensual tension, roulette sizzle, and victory chords
+  // Synthesized SFX for sensual tension, roulette sizzle, and victory chords
   async playSound(soundName: keyof typeof this.sounds | 'heartbeat' | 'shot' | 'tick' | 'roulette') {
+    // Also ensure ambient music starts after the first user interaction if enabled
+    if (this.musicEnabled && !this.ambientInterval) {
+      this.playBackgroundMusic();
+    }
+
     if (!this.soundEnabled) return;
 
     try {
@@ -64,7 +80,6 @@ class SoundManager {
       const now = context.currentTime;
 
       if (soundName === 'heartbeat') {
-        // Double-beat low frequency thump (Lub-dub)
         const osc1 = context.createOscillator();
         const gain1 = context.createGain();
         osc1.type = 'triangle';
@@ -77,7 +92,6 @@ class SoundManager {
         osc1.start(now);
         osc1.stop(now + 0.12);
 
-        // Secondary beat
         const osc2 = context.createOscillator();
         const gain2 = context.createGain();
         osc2.type = 'triangle';
@@ -93,13 +107,12 @@ class SoundManager {
       }
 
       if (soundName === 'shot') {
-        // Dramatic low buzz + descending slide for punishment
         const osc = context.createOscillator();
         const gain = context.createGain();
         osc.type = 'sawtooth';
         osc.frequency.setValueAtTime(280, now);
         osc.frequency.exponentialRampToValueAtTime(80, now + 0.35);
-        gain.gain.setValueAtTime(0.35, now);
+        gain.gain.setValueAtTime(0.32, now);
         gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
         osc.connect(gain);
         gain.connect(context.destination);
@@ -109,14 +122,13 @@ class SoundManager {
       }
 
       if (soundName === 'winner') {
-        // Harmonious victory chord (Major triad with shimmer)
-        const freqs = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+        const freqs = [523.25, 659.25, 783.99, 1046.50];
         freqs.forEach((freq, idx) => {
           const osc = context.createOscillator();
           const gain = context.createGain();
           osc.type = 'sine';
           osc.frequency.setValueAtTime(freq, now + idx * 0.05);
-          gain.gain.setValueAtTime(0.2, now + idx * 0.05);
+          gain.gain.setValueAtTime(0.18, now + idx * 0.05);
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5 + idx * 0.05);
           osc.connect(gain);
           gain.connect(context.destination);
@@ -126,7 +138,6 @@ class SoundManager {
         return;
       }
 
-      // Default frequencies
       const oscillator = context.createOscillator();
       const gainNode = context.createGain();
       oscillator.connect(gainNode);
@@ -147,25 +158,88 @@ class SoundManager {
       oscillator.frequency.value = frequencies[soundName] || 500;
       oscillator.type = 'sine';
 
-      gainNode.gain.setValueAtTime(0.25, now);
+      gainNode.gain.setValueAtTime(0.22, now);
       gainNode.gain.exponentialRampToValueAtTime(0.01, now + duration);
 
       oscillator.start(now);
       oscillator.stop(now + duration);
-    } catch (error) {
+    } catch {
       // Silently fail - not critical
     }
   }
 
+  // Soft synthesized lounge/club ambient progression (Web Audio API)
   async playBackgroundMusic() {
-    // Placeholder for background music
-    // In production, load from assets
+    if (!this.musicEnabled) return;
+    if (this.ambientInterval) return;
+
+    try {
+      const context = this.getAudioContext();
+      if (!context) return;
+
+      // Subtle warm minor-9th lounge chord sequence (Dm9 -> Bbmaj7 -> Gm9 -> A7sus4)
+      const chords = [
+        [146.83, 220.0, 261.63, 329.63],
+        [116.54, 174.61, 220.0, 293.66],
+        [98.0, 146.83, 174.61, 220.0],
+        [110.0, 164.81, 220.0, 293.66],
+      ];
+
+      const masterGain = context.createGain();
+      masterGain.gain.setValueAtTime(0.032, context.currentTime);
+      masterGain.connect(context.destination);
+      this.ambientGain = masterGain;
+
+      const triggerPad = () => {
+        if (!this.musicEnabled || !this.sharedAudioCtx || this.sharedAudioCtx.state !== 'running') {
+          return;
+        }
+        const now = this.sharedAudioCtx.currentTime;
+        const chord = chords[this.ambientStep % chords.length];
+        this.ambientStep += 1;
+
+        chord.forEach((freq) => {
+          const osc = this.sharedAudioCtx.createOscillator();
+          const noteGain = this.sharedAudioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          noteGain.gain.setValueAtTime(0.001, now);
+          noteGain.gain.linearRampToValueAtTime(0.25, now + 0.9);
+          noteGain.gain.exponentialRampToValueAtTime(0.001, now + 3.4);
+          osc.connect(noteGain);
+          noteGain.connect(masterGain);
+          osc.start(now);
+          osc.stop(now + 3.5);
+        });
+      };
+
+      triggerPad();
+      this.ambientInterval = setInterval(triggerPad, 3400);
+    } catch {
+      // Non-critical if audio blocked
+    }
   }
 
   async stopBackgroundMusic() {
+    if (this.ambientInterval) {
+      clearInterval(this.ambientInterval);
+      this.ambientInterval = null;
+    }
+    if (this.ambientGain) {
+      try {
+        this.ambientGain.disconnect();
+      } catch {
+        // ignore
+      }
+      this.ambientGain = null;
+    }
     if (this.backgroundMusic) {
-      await this.backgroundMusic.stopAsync();
-      await this.backgroundMusic.unloadAsync();
+      try {
+        await this.backgroundMusic.stopAsync();
+        await this.backgroundMusic.unloadAsync();
+      } catch {
+        // ignore
+      }
       this.backgroundMusic = null;
     }
   }

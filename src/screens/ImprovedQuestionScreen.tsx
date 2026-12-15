@@ -1,14 +1,37 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Animated, Modal } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Animated, Modal, ScrollView } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { Player, IntensityLevel, Question, QuestionCategory, Settings, GameMode, GroupInteractionContext } from '../types';
+import { Player, IntensityLevel, Question, QuestionCategory, Settings, GameMode, GroupInteractionContext, SessionScoreEntry } from '../types';
 import { getRandomQuestion, formatQuestionForPair, formatQuestionForGroup } from '../data/questions';
 import ConfettiEffect from '../components/ConfettiEffect';
 import { soundManager } from '../utils/sounds';
+import { useTheme } from '../context/ThemeContext';
 import AccessibleTouchable from '../components/AccessibleTouchable';
 import { SwipeGesture } from '../components/SwipeGesture';
 import ShareCard from '../components/ShareCard';
+import PartyScoreboardModal from '../components/PartyScoreboardModal';
+
+const LEVEL_LABELS: Record<IntensityLevel, string> = {
+  love: 'Enamorarse',
+  mild: 'Suave',
+  spicy: 'Picante',
+  extreme: 'Extremo',
+};
+
+const DEPTH_BLOCK_LABELS: Record<1 | 2 | 3, string> = {
+  1: 'Bloque I · Hielo emocional',
+  2: 'Bloque II · Confianza',
+  3: 'Bloque III · Vulnerabilidad',
+};
+
+const CATEGORY_LABELS: Record<QuestionCategory, string> = {
+  classic: 'Clásico',
+  romantic: 'Romántico',
+  party: 'Fiesta',
+  nsfw: 'Picante +18',
+  custom: 'Personalizado',
+};
 
 interface Props {
   player: Player;
@@ -17,9 +40,20 @@ interface Props {
   mode?: GameMode;
   level: IntensityLevel;
   settings: Settings;
+  customQuestions?: Question[];
   usedQuestionIds: string[];
+  favoriteQuestionIds?: string[];
+  hiddenQuestionIds?: string[];
+  onToggleFavorite?: (questionId: string) => void;
+  onHideQuestion?: (questionId: string) => void;
+  onShareSuccess?: () => void;
+  sessionScores?: SessionScoreEntry[];
+  sessionRoundCount?: number;
+  onResetSessionScores?: () => void;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
   skipCount: number;
-  onComplete: (questionId: string, category?: string) => void;
+  onComplete: (questionId: string, category?: string, wasPunishment?: boolean, elapsedSeconds?: number) => void;
   onSkip: (questionId: string) => void;
   onChangeLevelUp: () => void;
   onChangeLevelDown: () => void;
@@ -34,7 +68,18 @@ export default function ImprovedQuestionScreen({
   mode = 'hetero',
   level,
   settings,
+  customQuestions = [],
   usedQuestionIds,
+  favoriteQuestionIds = [],
+  hiddenQuestionIds = [],
+  onToggleFavorite,
+  onHideQuestion,
+  onShareSuccess,
+  sessionScores = [],
+  sessionRoundCount = 0,
+  onResetSessionScores,
+  soundEnabled = true,
+  onToggleSound,
   skipCount,
   onComplete,
   onSkip,
@@ -43,20 +88,59 @@ export default function ImprovedQuestionScreen({
   canLevelUp,
   canLevelDown,
 }: Props) {
+  const { theme } = useTheme();
   const isGroupRound = Boolean(groupContext && groupContext.pairs && groupContext.pairs.length > 0);
+  const [showScoreboard, setShowScoreboard] = useState(false);
+  const [quickToast, setQuickToast] = useState<string | null>(null);
+  const [preferredType, setPreferredType] = useState<'all' | 'question' | 'dare'>('all');
+  const questionShownAtRef = useRef<number>(Date.now());
+  const cardSwapAnim = useRef(new Animated.Value(1)).current;
 
   const [question, setQuestion] = useState(() =>
-    getRandomQuestion(level, settings.categories, usedQuestionIds, isGroupRound, groupContext?.interactionType)
+    getRandomQuestion(
+      level,
+      settings.categories,
+      usedQuestionIds,
+      isGroupRound,
+      groupContext?.interactionType,
+      customQuestions,
+      hiddenQuestionIds
+    )
   );
 
-  // Stable level change listener: only picks new question when levelUp or levelDown is clicked
+  const animateCardSwap = () => {
+    cardSwapAnim.setValue(0.92);
+    Animated.spring(cardSwapAnim, {
+      toValue: 1,
+      tension: 90,
+      friction: 9,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  // Stable level change listener: picks a fresh question in-place when levelUp or levelDown is clicked
   const currentLevelRef = useRef(level);
   useEffect(() => {
     if (currentLevelRef.current !== level) {
       currentLevelRef.current = level;
-      setQuestion(getRandomQuestion(level, settings.categories, usedQuestionIds, isGroupRound, groupContext?.interactionType));
+      setQuestion(
+        getRandomQuestion(
+          level,
+          settings.categories,
+          [...usedQuestionIds, question.id],
+          isGroupRound,
+          groupContext?.interactionType,
+          customQuestions,
+          hiddenQuestionIds,
+          preferredType === 'all' ? undefined : preferredType
+        )
+      );
+      questionShownAtRef.current = Date.now();
+      setIsTimerActive(false);
+      setTimeLeft(settings.timerDuration);
+      animateCardSwap();
     }
-  }, [level, settings.categories, usedQuestionIds, isGroupRound, groupContext?.interactionType]);
+  }, [level, settings.categories, settings.timerDuration, usedQuestionIds, isGroupRound, groupContext?.interactionType, customQuestions, hiddenQuestionIds, question.id, preferredType]);
 
   const formattedQuestionText = useMemo(() => {
     if (groupContext && groupContext.pairs && groupContext.pairs.length > 0) {
@@ -168,14 +252,93 @@ export default function ImprovedQuestionScreen({
     return () => clearInterval(interval);
   }, [isTimerActive]);
 
-  const handleStartTimer = () => {
-    setIsTimerActive(true);
+  const handleToggleTimer = () => {
+    if (timeLeft === 0) {
+      setTimeLeft(settings.timerDuration);
+      setIsTimerActive(true);
+    } else {
+      setIsTimerActive(prev => !prev);
+    }
     soundManager.playSound('tap');
+  };
+
+  const handleResetTimer = () => {
+    setIsTimerActive(false);
+    setTimeLeft(settings.timerDuration);
+    soundManager.playSound('tap');
+  };
+
+  const showTempToast = (msg: string) => {
+    setQuickToast(msg);
+    setTimeout(() => {
+      setQuickToast(prev => (prev === msg ? null : prev));
+    }, 2200);
+  };
+
+  const handleRerollQuestion = (overrideType?: 'all' | 'question' | 'dare') => {
+    const activeType = overrideType ?? preferredType;
+    const nextQ = getRandomQuestion(
+      level,
+      settings.categories,
+      [...usedQuestionIds, question.id],
+      isGroupRound,
+      groupContext?.interactionType,
+      customQuestions,
+      hiddenQuestionIds,
+      activeType === 'all' ? undefined : activeType
+    );
+    setQuestion(nextQ);
+    questionShownAtRef.current = Date.now();
+    setIsTimerActive(false);
+    setTimeLeft(settings.timerDuration);
+    animateCardSwap();
+    soundManager.playSound('tap');
+  };
+
+  const handleSelectPreferredType = (nextType: 'all' | 'question' | 'dare') => {
+    if (nextType === preferredType) return;
+    setPreferredType(nextType);
+    handleRerollQuestion(nextType);
+  };
+
+  const handleFavoritePress = () => {
+    if (!onToggleFavorite) return;
+    const alreadyFav = favoriteQuestionIds.includes(question.id);
+    onToggleFavorite(question.id);
+    soundManager.playSound('tap');
+    showTempToast(alreadyFav ? 'Quitado de favoritos' : '⭐ Guardado en favoritos');
+  };
+
+  const handleHidePress = () => {
+    if (!onHideQuestion) return;
+    const nextHidden = [...hiddenQuestionIds, question.id];
+    onHideQuestion(question.id);
+    const nextQ = getRandomQuestion(
+      level,
+      settings.categories,
+      [...usedQuestionIds, question.id],
+      isGroupRound,
+      groupContext?.interactionType,
+      customQuestions,
+      nextHidden
+    );
+    setQuestion(nextQ);
+    setIsTimerActive(false);
+    setTimeLeft(settings.timerDuration);
+    soundManager.playSound('skip');
+    showTempToast('🚫 Reto ocultado del mazo');
+  };
+
+  const isFavorite = favoriteQuestionIds.includes(question.id);
+
+  const getElapsedSeconds = () => {
+    const secs = Math.max(1, Math.round((Date.now() - questionShownAtRef.current) / 1000));
+    return secs;
   };
 
   const handleComplete = () => {
     soundManager.playSound('complete');
-    onComplete(question.id, question.category);
+    onComplete(question.id, question.category, false, getElapsedSeconds());
   };
 
   const handleSkip = () => {
@@ -191,7 +354,8 @@ export default function ImprovedQuestionScreen({
 
   const getLevelColor = (): readonly [string, string] => {
     switch (level) {
-      case 'mild': return ['#0B1B14', '#1A0808'];
+      case 'love': return ['#2B0B21', '#140614'];
+      case 'mild': return ['#0B1B14', '#16080D'];
       case 'spicy': return ['#2A0608', '#4A080C'];
       case 'extreme': return ['#3A0004', '#150002'];
     }
@@ -199,6 +363,7 @@ export default function ImprovedQuestionScreen({
 
   const getLevelEmoji = () => {
     switch (level) {
+      case 'love': return '💞';
       case 'mild': return '🌶️';
       case 'spicy': return '🌶️🌶️';
       case 'extreme': return '🌶️🌶️🌶️';
@@ -213,7 +378,7 @@ export default function ImprovedQuestionScreen({
 
   const canSkip = skipCount < settings.skipLimit;
 
-  const handleSwipeComplete = () => onComplete(question.id, question.category);
+  const handleSwipeComplete = () => onComplete(question.id, question.category, false, getElapsedSeconds());
   const handleSwipeSkip = () => {
     if (canSkip) handleSkip();
   };
@@ -233,6 +398,11 @@ export default function ImprovedQuestionScreen({
       >
         {showConfetti && <ConfettiEffect colors={[player.color, '#fff', '#FFD700']} />}
 
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
         <Animated.View
           style={[
             styles.content,
@@ -242,6 +412,59 @@ export default function ImprovedQuestionScreen({
             },
           ]}
         >
+        {/* Top Utility Row: Sound, Scoreboard, Favorite, Hide */}
+        <View style={styles.topUtilityBar}>
+          <View style={styles.topUtilityLeft}>
+            {onToggleSound && (
+              <TouchableOpacity
+                style={styles.utilityChip}
+                onPress={onToggleSound}
+                accessibilityRole="button"
+                accessibilityLabel={soundEnabled ? 'Silenciar audio' : 'Activar audio'}
+              >
+                <Text style={styles.utilityChipText}>{soundEnabled ? '🔊' : '🔇'}</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={styles.utilityChip}
+              onPress={() => setShowScoreboard(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Ver marcador en vivo"
+            >
+              <Text style={styles.utilityChipText}>🏆{sessionRoundCount > 0 ? ` ${sessionRoundCount}` : ''}</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.topUtilityRight}>
+            {onToggleFavorite && (
+              <TouchableOpacity
+                style={[styles.utilityChip, isFavorite && styles.utilityChipFav]}
+                onPress={handleFavoritePress}
+                accessibilityRole="button"
+                accessibilityLabel={isFavorite ? 'Quitar de favoritos' : 'Marcar como favorito'}
+              >
+                <Text style={styles.utilityChipText}>{isFavorite ? '⭐ Favorito' : '☆ Favorito'}</Text>
+              </TouchableOpacity>
+            )}
+            {onHideQuestion && (
+              <TouchableOpacity
+                style={styles.utilityChip}
+                onPress={handleHidePress}
+                accessibilityRole="button"
+                accessibilityLabel="Ocultar este reto"
+              >
+                <Text style={styles.utilityChipText}>🚫 Ocultar</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        {quickToast && (
+          <View style={styles.quickToastBanner}>
+            <Text style={styles.quickToastText}>{quickToast}</Text>
+          </View>
+        )}
+
         {/* Winner indicator / Interactive Pair indicator / Group indicator */}
         <View style={styles.winnerSection}>
           {isGroupRound && groupContext ? (
@@ -408,7 +631,7 @@ export default function ImprovedQuestionScreen({
                   </Text>
                 </View>
                 <Text style={styles.pairRoleTitle}>
-                  {player.gender === 'female' ? '♀️ Ella' : player.gender === 'male' ? '♂️ Él' : 'Jugador 1'}
+                  {player.name || (player.gender === 'female' ? '♀️ Ella' : player.gender === 'male' ? '♂️ Él' : 'Jugador 1')}
                 </Text>
                 <Text style={styles.pairRoleSubtext}>
                   {question.type === 'dare' ? 'Realiza el reto' : 'Pregunta'}
@@ -431,7 +654,7 @@ export default function ImprovedQuestionScreen({
                   </Text>
                 </View>
                 <Text style={styles.pairRoleTitle}>
-                  {targetPlayer.gender === 'female' ? '♀️ Ella' : targetPlayer.gender === 'male' ? '♂️ Él' : 'Jugador 2'}
+                  {targetPlayer.name || (targetPlayer.gender === 'female' ? '♀️ Ella' : targetPlayer.gender === 'male' ? '♂️ Él' : 'Jugador 2')}
                 </Text>
                 <Text style={styles.pairRoleSubtext}>
                   {question.type === 'dare' ? 'Recibe el reto' : 'Responde'}
@@ -440,7 +663,7 @@ export default function ImprovedQuestionScreen({
             </View>
           ) : (
             <>
-              <Text style={styles.winnerLabel}>Jugador Seleccionado</Text>
+              <Text style={styles.winnerLabel}>{player.name || 'Jugador Seleccionado'}</Text>
               <View style={[styles.winnerDot, { backgroundColor: player.color }]}>
                 <View style={styles.winnerDotInner} />
               </View>
@@ -448,22 +671,45 @@ export default function ImprovedQuestionScreen({
           )}
         </View>
 
-        {/* Level and Category badges */}
-        <View style={styles.badgesRow}>
-          <View style={styles.levelBadge}>
-            <Text style={styles.levelBadgeText}>
-              {getLevelEmoji()} {level.toUpperCase()}
-            </Text>
-          </View>
-          <View style={styles.categoryBadge}>
-            <Text style={styles.categoryBadgeText}>
-              {question.category.toUpperCase()}
-            </Text>
-          </View>
+        {/* Clean localized metadata line */}
+        <View style={styles.metadataRow}>
+          <Text style={styles.metadataText}>
+            {getLevelEmoji()} {LEVEL_LABELS[level]}
+            {level === 'love' && question.depthBlock
+              ? `  ·  ${DEPTH_BLOCK_LABELS[question.depthBlock]}`
+              : `  ·  ${CATEGORY_LABELS[question.category] || question.category}`}
+          </Text>
         </View>
 
-        {/* Timer */}
-        {isTimerActive && (
+        {/* Segmented Truth / Dare Filter */}
+        <View style={styles.typeSwitcherRow}>
+          {([
+            { id: 'all', label: 'Aleatorio' },
+            { id: 'question', label: level === 'love' ? 'Preguntas' : 'Verdad' },
+            { id: 'dare', label: level === 'love' ? 'Conexión' : 'Reto' },
+          ] as const).map(opt => {
+            const active = preferredType === opt.id;
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                style={[
+                  styles.typeSwitchBtn,
+                  active && { backgroundColor: level === 'love' ? '#BE185D' : theme.colors.primary },
+                ]}
+                onPress={() => handleSelectPreferredType(opt.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.typeSwitchText, active && styles.typeSwitchTextActive]}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {/* Timer display when running or partially elapsed */}
+        {(isTimerActive || timeLeft < settings.timerDuration) && (
           <Animated.View
             style={[
               styles.timerContainer,
@@ -473,29 +719,63 @@ export default function ImprovedQuestionScreen({
             <Text style={[styles.timerText, { color: getTimerColor() }]}>
               {timeLeft}s
             </Text>
+            <View style={styles.timerInlineActions}>
+              <TouchableOpacity onPress={handleToggleTimer} style={styles.timerMiniBtn} accessibilityRole="button" accessibilityLabel={isTimerActive ? 'Pausar temporizador' : 'Reanudar temporizador'}>
+                <Text style={styles.timerMiniBtnText}>{isTimerActive ? 'Pausar' : 'Reanudar'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleResetTimer} style={styles.timerMiniBtn} accessibilityRole="button" accessibilityLabel="Reiniciar temporizador">
+                <Text style={styles.timerMiniBtnText}>Reiniciar</Text>
+              </TouchableOpacity>
+            </View>
           </Animated.View>
         )}
 
-        {/* Question */}
-        <View style={styles.questionContainer}>
-          <Text style={styles.questionType}>
-            {question.type === 'dare' ? '💋 RETO' : '❓ PREGUNTA / VERDAD'}
+        {/* Question Card (Dominant Focal Anchor) */}
+        <Animated.View
+          style={[
+            styles.questionContainer,
+            {
+              borderColor: level === 'love' ? 'rgba(244, 114, 182, 0.45)' : 'rgba(255, 255, 255, 0.22)',
+              shadowColor: level === 'love' ? '#BE185D' : theme.colors.primary,
+              transform: [{ scale: cardSwapAnim }],
+            },
+          ]}
+        >
+          <Text style={[styles.questionType, { color: level === 'love' ? '#F472B6' : theme.colors.accent }]}>
+            {level === 'love'
+              ? question.type === 'dare'
+                ? '💞 Dinámica de Conexión'
+                : '💬 Pregunta para Enamorarse'
+              : question.type === 'dare'
+              ? '💋 Reto'
+              : '❓ Pregunta / Verdad'}
           </Text>
           <Text style={styles.questionText}>{formattedQuestionText}</Text>
-        </View>
+        </Animated.View>
 
-        {/* Start Timer Button */}
-        {!isTimerActive && timeLeft === settings.timerDuration && (
+        {/* Timer & Reroll Quick Controls */}
+        <View style={styles.quickControlsRow}>
+          {!isTimerActive && timeLeft === settings.timerDuration && (
+            <AccessibleTouchable
+              style={[styles.timerButton, { borderColor: level === 'love' ? '#F472B6' : theme.colors.primary }]}
+              onPress={handleToggleTimer}
+              accessibilityLabel="Iniciar cronómetro"
+              accessibilityHint={`Iniciar cuenta regresiva de ${settings.timerDuration} segundos para el reto`}
+              accessibilityRole="button"
+            >
+              <Text style={styles.timerButtonText}>⏱️ {settings.timerDuration}s</Text>
+            </AccessibleTouchable>
+          )}
           <AccessibleTouchable
-            style={styles.timerButton}
-            onPress={handleStartTimer}
-            accessibilityLabel="Iniciar cronómetro"
-            accessibilityHint={`Iniciar cuenta regresiva de ${settings.timerDuration} segundos para el reto`}
+            style={styles.rerollButton}
+            onPress={() => handleRerollQuestion()}
+            accessibilityLabel="Otro reto del mismo nivel"
+            accessibilityHint="Cambia el reto actual por uno nuevo del mismo nivel"
             accessibilityRole="button"
           >
-            <Text style={styles.timerButtonText}>⏱️ Iniciar Temporizador</Text>
+            <Text style={styles.rerollButtonText}>🎲 Otro</Text>
           </AccessibleTouchable>
-        )}
+        </View>
 
         {/* Level controls */}
         <View style={styles.levelControls}>
@@ -565,7 +845,7 @@ export default function ImprovedQuestionScreen({
           </AccessibleTouchable>
 
           <AccessibleTouchable
-            style={styles.completeButton}
+            style={[styles.completeButton, { backgroundColor: theme.colors.primary, shadowColor: theme.colors.primary }]}
             onPress={handleComplete}
             accessibilityLabel="Completar reto"
             accessibilityHint="Marcar reto como cumplido y sumar experiencia"
@@ -577,6 +857,7 @@ export default function ImprovedQuestionScreen({
           </AccessibleTouchable>
         </View>
       </Animated.View>
+      </ScrollView>
 
       {/* Punishment / Shot Modal */}
       <Modal
@@ -607,29 +888,39 @@ export default function ImprovedQuestionScreen({
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.acceptPunishmentBtn}
+                style={[styles.acceptPunishmentBtn, { backgroundColor: theme.colors.primary }]}
                 onPress={() => {
                   setShowPunishmentModal(false);
                   soundManager.playSound('complete');
-                  onComplete(question.id, question.category);
+                  onComplete(question.id, question.category, true, getElapsedSeconds());
                 }}
               >
-                <Text style={styles.acceptPunishmentBtnText}>¡Cumplido! ✓</Text>
+                <Text style={styles.acceptPunishmentBtnText}>¡Castigo Cumplido! 🥃</Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
 
+      {/* Live Party Scoreboard Modal */}
+      <PartyScoreboardModal
+        visible={showScoreboard}
+        scores={sessionScores}
+        roundCount={sessionRoundCount}
+        onClose={() => setShowScoreboard(false)}
+        onResetSession={() => onResetSessionScores?.()}
+      />
+
       {/* Share Card Modal */}
       {showShareModal && (
         <ShareCard
           title="Kinky Finger Picker"
           subtitle={formattedQuestionText}
-          emoji={level === 'extreme' ? '🌶️🌶️🌶️' : level === 'spicy' ? '🌶️🌶️' : '🌶️'}
+          emoji={getLevelEmoji()}
           stats={{
             level,
           }}
+          onShareSuccess={onShareSuccess}
           onClose={() => setShowShareModal(false)}
         />
       )}
@@ -642,14 +933,74 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  content: {
+  scrollView: {
     flex: 1,
+    width: '100%',
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 30,
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+  },
+  content: {
+    justifyContent: 'center',
+    alignItems: 'center',
     width: '100%',
-    maxWidth: 620,
+    maxWidth: 600,
     alignSelf: 'center',
+  },
+  topUtilityBar: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  topUtilityLeft: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  topUtilityRight: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  utilityChip: {
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 38,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  utilityChipFav: {
+    backgroundColor: 'rgba(250, 204, 21, 0.18)',
+    borderColor: 'rgba(250, 204, 21, 0.7)',
+  },
+  utilityChipText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  quickToastBanner: {
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 12,
+    marginBottom: 12,
+  },
+  quickToastText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
   },
   winnerSection: {
     alignItems: 'center',
@@ -966,50 +1317,81 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 1,
   },
-  badgesRow: {
+  metadataRow: {
+    marginBottom: 10,
+    alignItems: 'center',
+  },
+  metadataText: {
+    color: 'rgba(255,255,255,0.84)',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    textAlign: 'center',
+  },
+  typeSwitcherRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginBottom: 20,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+    marginBottom: 14,
+    width: '100%',
+    maxWidth: 360,
   },
-  levelBadge: {
-    backgroundColor: 'rgba(0,0,0,0.3)',
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: 15,
+  typeSwitchBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 38,
   },
-  levelBadgeText: {
+  typeSwitchText: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  typeSwitchTextActive: {
     color: '#fff',
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
-  categoryBadge: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: 15,
-  },
-  categoryBadgeText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: 'bold',
+    fontWeight: '800',
   },
   timerContainer: {
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    paddingHorizontal: 22,
+    paddingVertical: 12,
     borderRadius: 20,
-    marginBottom: 20,
+    marginBottom: 18,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
   },
   timerText: {
-    fontSize: 28,
-    fontWeight: 'bold',
+    fontSize: 30,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  timerInlineActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 8,
+  },
+  timerMiniBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  timerMiniBtnText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
   },
   questionContainer: {
-    backgroundColor: 'rgba(20, 20, 28, 0.75)',
+    backgroundColor: 'rgba(20, 20, 28, 0.78)',
     borderRadius: 24,
-    padding: 26,
-    marginBottom: 22,
-    minHeight: 180,
+    padding: 24,
+    marginBottom: 18,
+    minHeight: 168,
     width: '100%',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1022,34 +1404,56 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   questionType: {
-    fontSize: 14,
-    fontWeight: '900',
-    color: '#FF2A3A',
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#FF4D5A',
     marginBottom: 12,
-    letterSpacing: 1.5,
-    textTransform: 'uppercase',
+    letterSpacing: 1,
   },
   questionText: {
-    fontSize: 22,
+    fontSize: 21,
     color: '#fff',
     textAlign: 'center',
-    lineHeight: 32,
+    lineHeight: 30,
     fontWeight: '700',
   },
+  quickControlsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 16,
+    width: '100%',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+  },
   timerButton: {
-    backgroundColor: 'rgba(229, 9, 20, 0.15)',
-    paddingHorizontal: 28,
-    paddingVertical: 12,
-    borderRadius: 25,
-    marginBottom: 18,
+    backgroundColor: 'rgba(229, 9, 20, 0.16)',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 18,
     borderWidth: 1.5,
     borderColor: 'rgba(229, 9, 20, 0.6)',
+    minHeight: 44,
+    justifyContent: 'center',
   },
   timerButtonText: {
     color: '#fff',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  rerollButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  rerollButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
   },
   levelControls: {
     flexDirection: 'row',

@@ -10,6 +10,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { DailyChallengeProgress } from '../types';
 import { getTotalXPReward } from '../utils/dailyChallenges';
 import DailyChallengeCard from '../components/DailyChallengeCard';
+import { useTheme } from '../context/ThemeContext';
 
 interface Props {
   challengeProgress: DailyChallengeProgress;
@@ -20,6 +21,7 @@ export default function DailyChallengesScreen({
   challengeProgress,
   onBack,
 }: Props) {
+  const { theme } = useTheme();
   const completedCount = challengeProgress.challenges.filter(
     c => c.completed
   ).length;
@@ -28,10 +30,10 @@ export default function DailyChallengesScreen({
   const totalXP = getTotalXPReward(challengeProgress);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       {/* Header */}
       <LinearGradient
-        colors={['#E50914', '#9B0014']}
+        colors={theme.colors.gradients.primary}
         style={styles.header}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
@@ -50,42 +52,45 @@ export default function DailyChallengesScreen({
       </LinearGradient>
 
       {/* Stats Section */}
-      <View style={styles.statsSection}>
-        {/* Streak */}
-        <View style={styles.statCard}>
-          <Text style={styles.statIcon}>🔥</Text>
-          <Text style={styles.statValue}>{challengeProgress.streak}</Text>
-          <Text style={styles.statLabel}>Racha de Días</Text>
-          {challengeProgress.streak > 0 && (
-            <Text style={styles.statBonus}>
-              +{Math.min(challengeProgress.streak * 50, 500)} XP Bono
+      <View style={[styles.statsOuter, { backgroundColor: theme.colors.background }]}>
+        <View style={styles.statsSection}>
+          {/* Streak */}
+          <View style={[styles.statCard, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
+            <Text style={styles.statIcon}>🔥</Text>
+            <Text style={styles.statValue}>{challengeProgress.streak}</Text>
+            <Text style={styles.statLabel}>Racha de Días</Text>
+            {challengeProgress.streak > 0 && (
+              <Text style={[styles.statBonus, { color: theme.colors.primary }]}>
+                +{Math.min(challengeProgress.streak * 50, 500)} XP Bono
+              </Text>
+            )}
+          </View>
+
+          {/* Total XP Today */}
+          <View style={[styles.statCard, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
+            <Text style={styles.statIcon}>⭐</Text>
+            <Text style={styles.statValue}>{totalXP}</Text>
+            <Text style={styles.statLabel}>XP Total</Text>
+            {allCompleted && (
+              <Text style={[styles.statBonus, { color: theme.colors.primary }]}>¡Completado! 🎉</Text>
+            )}
+          </View>
+
+          {/* Total Challenges */}
+          <View style={[styles.statCard, { backgroundColor: theme.colors.cardBackground, borderColor: theme.colors.borderColor }]}>
+            <Text style={styles.statIcon}>🏆</Text>
+            <Text style={styles.statValue}>
+              {challengeProgress.totalChallengesCompleted}
             </Text>
-          )}
-        </View>
-
-        {/* Total XP Today */}
-        <View style={styles.statCard}>
-          <Text style={styles.statIcon}>⭐</Text>
-          <Text style={styles.statValue}>{totalXP}</Text>
-          <Text style={styles.statLabel}>XP Total</Text>
-          {allCompleted && (
-            <Text style={styles.statBonus}>¡Completado! 🎉</Text>
-          )}
-        </View>
-
-        {/* Total Challenges */}
-        <View style={styles.statCard}>
-          <Text style={styles.statIcon}>🏆</Text>
-          <Text style={styles.statValue}>
-            {challengeProgress.totalChallengesCompleted}
-          </Text>
-          <Text style={styles.statLabel}>Histórico</Text>
+            <Text style={styles.statLabel}>Histórico</Text>
+          </View>
         </View>
       </View>
 
       {/* Challenges List */}
       <ScrollView
         style={styles.challengesContainer}
+        contentContainerStyle={styles.challengesScrollCenter}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.challengesList}>
@@ -191,11 +196,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: 'bold',
   },
+  statsOuter: {
+    width: '100%',
+    alignItems: 'center',
+    backgroundColor: '#0a0a0a',
+  },
   statsSection: {
+    width: '100%',
+    maxWidth: 820,
     flexDirection: 'row',
     padding: 20,
     gap: 10,
-    backgroundColor: '#0a0a0a',
   },
   statCard: {
     flex: 1,
@@ -215,6 +226,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#fff',
     marginBottom: 4,
+    fontVariant: ['tabular-nums'],
   },
   statLabel: {
     fontSize: 12,
@@ -231,7 +243,12 @@ const styles = StyleSheet.create({
   challengesContainer: {
     flex: 1,
   },
+  challengesScrollCenter: {
+    alignItems: 'center',
+  },
   challengesList: {
+    width: '100%',
+    maxWidth: 820,
     padding: 20,
   },
   sectionTitle: {
